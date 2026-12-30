@@ -1,4 +1,4 @@
-const CACHE = 'nook-shell-v12';
+const CACHE = 'nook-shell-' + (self.nookBuild?.version || 'development');
 const OFFLINE_URL = '/';
 const APP_SHELL = [
   OFFLINE_URL,
@@ -7,18 +7,25 @@ const APP_SHELL = [
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/icon-maskable-512.png',
+  '/fonts/1ftv-wolfers-regular.otf',
+  '/fonts/1ftv-coolvetica-condensed-rg.otf',
+  '/fonts/geist-regular.ttf',
+  ...(self.nookBuild?.assets || []),
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(APP_SHELL)));
-  self.skipWaiting();
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    await cache.addAll(APP_SHELL.map((url) => new Request(url, { cache: 'reload' })));
+  })());
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key)))),
+    caches.keys().then((keys) => Promise.all(keys.filter((key) =>
+      key.startsWith('nook-shell-') && key !== CACHE).map((key) => caches.delete(key))))
+      .then(() => self.clients.claim()),
   );
-  self.clients.claim();
 });
 
 self.addEventListener('fetch', (event) => {
@@ -29,30 +36,17 @@ self.addEventListener('fetch', (event) => {
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request)
-        .then(async (response) => {
-          if (response.ok) {
-            const cache = await caches.open(CACHE);
-            await cache.put(OFFLINE_URL, response.clone());
-          }
-          return response;
-        })
-        .catch(() => caches.match(OFFLINE_URL)),
+        .catch(async () => (await caches.open(CACHE)).match(OFFLINE_URL)),
     );
     return;
   }
 
-  const networkResponse = fetch(request).then(async (response) => {
-    if (response.ok) {
+  if (APP_SHELL.includes(new URL(request.url).pathname)) {
+    event.respondWith((async () => {
       const cache = await caches.open(CACHE);
-      await cache.put(request, response.clone());
-    }
-    return response;
-  });
-
-  event.respondWith(
-    caches.match(request).then((cached) => cached || networkResponse),
-  );
-  event.waitUntil(networkResponse.then(() => undefined).catch(() => undefined));
+      return await cache.match(request) || fetch(request);
+    })());
+  }
 });
 
 self.addEventListener('notificationclick', (event) => {

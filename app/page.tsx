@@ -35,6 +35,7 @@ import { FocusRoom, type FocusRoomOrigin } from './components/NookFocusRoom';
 import { syncNookAppChrome, syncStandaloneViewport } from './lib/display-mode';
 import { dismissFocusNotification, showFocusNotification } from './lib/focus-notifications';
 import { getNookCopy, NookI18nProvider, useNookI18n } from './lib/i18n';
+import { createNookStore, STORAGE_KEY } from './lib/nook-storage';
 import {
   DEFAULT_SNAPSHOT,
   NOOK_INPUT_LIMITS,
@@ -47,20 +48,20 @@ import {
   normalizeTaskMinutesInput,
   parseBackup,
   remainingFocusSeconds,
+  repeatTaskFromHistory,
   serializeBackup,
   toDayKey,
+  toggleTaskCompletion,
   type DailyRecord,
   type EnergyLevel,
   type FocusSession,
   type Habit,
   type Language,
   type NookSnapshot,
-  type NoteEntry,
   type Tab,
   type TaskLane,
 } from './lib/nook-state';
 
-const STORAGE_KEY = 'nook.local.v2';
 const LEGACY_STORAGE_KEY = 'nook.local.v1';
 const ROLLBACK_KEY = 'nook.rollback.v2';
 
@@ -86,7 +87,8 @@ type ActivationStep = 'idle' | 'morning' | 'anchor' | 'home';
 
 type UndoState = {
   label: string;
-  snapshot: NookSnapshot;
+  restore: (current: NookSnapshot) => NookSnapshot;
+  replacement?: NookSnapshot;
 };
 
 type ModalFrameProps = {
@@ -220,7 +222,11 @@ function ModalFrame({ children, descriptionId, labelId, onClose }: ModalFramePro
 }
 
 export default function NookPage() {
-  const [snapshot, setSnapshot] = useState<NookSnapshot | null>(null);
+  const [snapshot, showSnapshot] = useState<NookSnapshot | null>(null);
+  const storeRef = useRef<ReturnType<typeof createNookStore> | null>(null);
+  const setSnapshot = useCallback((apply: (current: NookSnapshot) => NookSnapshot) => {
+    storeRef.current?.update(apply);
+  }, []);
   const [todayKey, setTodayKey] = useState('');
   const [selectedNoteDay, setSelectedNoteDay] = useState('');
   const [activeTab, setActiveTab] = useState<Tab>('home');
@@ -256,7 +262,6 @@ export default function NookPage() {
   const focusCompletionInFlightRef = useRef(false);
   const notificationIssueShownRef = useRef(false);
   const storageErrorShownRef = useRef(false);
-  const storageRecoveryBlockedRef = useRef(false);
   const language = snapshot?.settings.language ?? 'en';
   const copy = getNookCopy(language);
 
@@ -321,15 +326,20 @@ export default function NookPage() {
   }, []);
 
   useEffect(() => {
+    const syncStorage = (event: StorageEvent) => {
+      if (event.storageArea === localStorage && event.key === STORAGE_KEY) storeRef.current?.sync();
+    };
+    const resumeStorage = () => storeRef.current?.sync();
     const initialize = window.setTimeout(() => {
       const now = new Date();
       const dayKey = toDayKey(now);
       const nowIso = now.toISOString();
       let next = DEFAULT_SNAPSHOT(now);
       let readError = false;
+      let currentRaw: string | null = null;
 
       try {
-        const currentRaw = localStorage.getItem(STORAGE_KEY);
+        currentRaw = localStorage.getItem(STORAGE_KEY);
         const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
         if (currentRaw) next = parseBackup(currentRaw, { now });
         else if (legacyRaw) next = parseBackup(legacyRaw, { now });
@@ -350,9 +360,17 @@ export default function NookPage() {
           settings: { ...next.settings, onboardingCompleted: true },
         };
       }
-      storageRecoveryBlockedRef.current = readError;
       next = ensureCurrentDay(next, dayKey, nowIso);
-      setSnapshot(next);
+      showSnapshot(next);
+      const store = createNookStore(next, currentRaw, readError, showSnapshot, (status) => {
+        setSaveStatus(status);
+        if (status === 'error' && !storageErrorShownRef.current) {
+          notify(getNookCopy(document.documentElement.lang === 'vi' ? 'vi' : 'en').messages.saveError);
+        }
+        if (status !== 'saving') storageErrorShownRef.current = status === 'error';
+      });
+      storeRef.current = store;
+      store.update((current) => ensureCurrentDay(current, dayKey, nowIso));
       setTodayKey(dayKey);
       setSelectedNoteDay(dayKey);
       setNowMs(now.getTime());
@@ -370,7 +388,15 @@ export default function NookPage() {
     if (process.env.NODE_ENV === 'production' && 'serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js').catch(() => undefined);
     }
-    return () => window.clearTimeout(initialize);
+    window.addEventListener('storage', syncStorage);
+    window.addEventListener('pageshow', resumeStorage);
+    return () => {
+      window.clearTimeout(initialize);
+      window.removeEventListener('storage', syncStorage);
+      window.removeEventListener('pageshow', resumeStorage);
+      storeRef.current?.dispose();
+      storeRef.current = null;
+    };
   }, [notify]);
 
   useEffect(() => {
@@ -419,29 +445,6 @@ export default function NookPage() {
   }, []);
 
   useEffect(() => {
-    if (!hydrated || !snapshot || storageRecoveryBlockedRef.current) return;
-    const markSaving = window.setTimeout(() => setSaveStatus('saving'), 0);
-    const save = window.setTimeout(() => {
-      try {
-        serializeBackup(snapshot, { pretty: false });
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
-        setSaveStatus('saved');
-        storageErrorShownRef.current = false;
-      } catch {
-        setSaveStatus('error');
-        if (!storageErrorShownRef.current) {
-          storageErrorShownRef.current = true;
-          notify(copy.messages.saveError);
-        }
-      }
-    }, 260);
-    return () => {
-      window.clearTimeout(markSaving);
-      window.clearTimeout(save);
-    };
-  }, [copy.messages.saveError, hydrated, notify, snapshot]);
-
-  useEffect(() => {
     if (!snapshot) return;
     const focusRoomIsDark = focusRoom !== null;
     document.documentElement.style.colorScheme = focusRoomIsDark || snapshot.settings.dark ? 'dark' : 'light';
@@ -469,7 +472,7 @@ export default function NookPage() {
       setSnapshot((current) => (current ? ensureCurrentDay(current, nextDayKey, nowIso) : current));
     }, 0);
     return () => window.clearTimeout(advanceDay);
-  }, [hydrated, nowMs, todayKey]);
+  }, [hydrated, nowMs, setSnapshot, todayKey]);
 
   const displayedRemaining = snapshot && nowMs
     ? remainingFocusSeconds(snapshot.focusTimer, nowMs)
@@ -480,12 +483,13 @@ export default function NookPage() {
     if (completedTimerRef.current === snapshot.focusTimer.endsAt) return;
     completedTimerRef.current = snapshot.focusTimer.endsAt;
     const observedAt = new Date();
+    const sessionId = uid('focus');
     setSnapshot((current) => {
       if (!current?.focusTimer.running || remainingFocusSeconds(current.focusTimer, observedAt) > 0) return current;
       const timer = current.focusTimer;
       const timing = deriveFocusCompletionTiming(timer);
       const session: FocusSession = {
-        id: uid('focus'),
+        id: sessionId,
         taskId: timer.taskId,
         dayKey: timing.dayKey,
         status: 'completed',
@@ -505,7 +509,7 @@ export default function NookPage() {
     });
     announceCompletedFocus(deriveFocusCompletionTiming(snapshot.focusTimer).actualMinutes);
     notify(copy.messages.focusComplete);
-  }, [announceCompletedFocus, copy.messages.focusComplete, displayedRemaining, notify, snapshot?.focusTimer]);
+  }, [announceCompletedFocus, copy.messages.focusComplete, displayedRemaining, notify, setSnapshot, snapshot?.focusTimer]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -557,10 +561,6 @@ export default function NookPage() {
   const capacityMinutes = dailyRecord?.capacityMinutes ?? 240;
   const overCapacityBy = Math.max(0, plannedMinutes - capacityMinutes);
 
-  function captureUndo(label: string) {
-    return { label, snapshot: readySnapshot } satisfies UndoState;
-  }
-
   function addTask(input: NewTaskInput) {
     const nowIso = new Date().toISOString();
     const taskId = uid('task');
@@ -606,24 +606,55 @@ export default function NookPage() {
     notify(input.lane === 'anchor' ? copy.messages.anchorSet(replacesAnchor) : copy.messages.taskAdded);
   }
 
+  function repeatTask(sourceTaskId: string) {
+    const source = readySnapshot.tasks.find((task) => task.id === sourceTaskId && task.dayKey < todayKey);
+    if (!source) return;
+
+    const now = new Date();
+    const taskId = uid('task');
+    const replacesAnchor = source.lane === 'anchor' && readySnapshot.tasks.some((task) => (
+      task.dayKey === todayKey && task.lane === 'anchor' && !task.done
+    ));
+    setSnapshot((current) => current
+      ? repeatTaskFromHistory(current, sourceTaskId, todayKey, taskId, now).snapshot
+      : current);
+
+    if (activationStep === 'anchor' && source.lane === 'anchor') {
+      setActivationStep('home');
+      activateTab('home');
+      notify(copy.messages.anchorReady);
+      return;
+    }
+    notify(source.lane === 'anchor' ? copy.messages.anchorSet(replacesAnchor) : copy.messages.taskRepeated);
+  }
+
   function toggleTask(taskId: string) {
     const nowIso = new Date().toISOString();
-    setSnapshot((current) => current ? {
-      ...current,
-      tasks: current.tasks.map((task) => task.id === taskId
-        ? { ...task, done: !task.done, completedAt: task.done ? null : nowIso, updatedAt: nowIso }
-        : task),
-    } : current);
+    setSnapshot((current) => ({ ...current, tasks: toggleTaskCompletion(current.tasks, taskId, nowIso) }));
   }
 
   function deleteTask(taskId: string) {
-    const previous = captureUndo(copy.messages.taskRestored);
+    const index = readySnapshot.tasks.findIndex((task) => task.id === taskId);
+    const deleted = readySnapshot.tasks[index];
+    if (!deleted) return;
+    const wasSelected = readySnapshot.selectedTaskId === taskId;
     setSnapshot((current) => current ? {
       ...current,
       tasks: current.tasks.filter((task) => task.id !== taskId),
       selectedTaskId: current.selectedTaskId === taskId ? null : current.selectedTaskId,
     } : current);
-    notify(copy.messages.taskRemoved, previous);
+    notify(copy.messages.taskRemoved, {
+      label: copy.messages.taskRestored,
+      restore(current) {
+        if (current.tasks.some((task) => task.id === taskId)) return current;
+        const hasAnchor = current.tasks.some((task) => task.dayKey === deleted.dayKey && task.lane === 'anchor' && !task.done);
+        const restored = hasAnchor && !deleted.done && deleted.lane === 'anchor'
+          ? { ...deleted, lane: 'support' as const } : deleted;
+        const tasks = [...current.tasks];
+        tasks.splice(index, 0, restored);
+        return { ...current, tasks, selectedTaskId: current.selectedTaskId ?? (wasSelected ? taskId : null) };
+      },
+    });
   }
 
   function changeTaskLane(taskId: string, lane: TaskLane) {
@@ -722,11 +753,12 @@ export default function NookPage() {
   function toggleHabitToday(habitId: string, nextValue: number) {
     const nowIso = new Date().toISOString();
     const value = Math.max(0, Math.round(nextValue));
+    const newLogId = uid('habit-log');
     setSnapshot((current) => {
       if (!current) return current;
       const existing = current.habitLogs.find((log) => log.habitId === habitId && log.dayKey === todayKey);
       const nextLog = {
-        id: existing?.id ?? uid('habit-log'),
+        id: existing?.id ?? newLogId,
         habitId,
         dayKey: todayKey,
         value,
@@ -779,6 +811,7 @@ export default function NookPage() {
     const currentTimer = readySnapshot.focusTimer;
     if (currentTimer.running) announcePausedFocus(currentTimer);
     else {
+      completedTimerRef.current = null;
       focusCompletionInFlightRef.current = false;
       announceRunningFocus(currentTimer, now);
     }
@@ -804,7 +837,6 @@ export default function NookPage() {
         0,
         timer.presetMinutes * 60 - remainingSeconds,
       );
-      completedTimerRef.current = null;
       return {
         ...current,
         focusTimer: {
@@ -934,36 +966,32 @@ export default function NookPage() {
     }
     const tomorrow = addDays(todayKey, 1);
     const nowIso = new Date().toISOString();
-    const previous = captureUndo(copy.messages.previousPlanRestored);
     setSnapshot((current) => current ? {
       ...current,
       tasks: current.tasks.map((task) => movedIds.has(task.id)
         ? { ...task, dayKey: tomorrow, updatedAt: nowIso }
         : task),
     } : current);
-    notify(copy.messages.replanMoved(movedIds.size), previous);
+    notify(copy.messages.replanMoved(movedIds.size), {
+      label: copy.messages.previousPlanRestored,
+      restore: (current) => ({
+        ...current,
+        tasks: current.tasks.map((task) => movedIds.has(task.id) && task.dayKey === tomorrow
+          ? { ...task, dayKey: todayKey } : task),
+      }),
+    });
   }
 
   function changeNoteContent(dayKey: string, content: string) {
     if (!isDayKey(dayKey)) return;
     const nowIso = new Date().toISOString();
     const nextContent = boundedText(content, NOOK_INPUT_LIMITS.noteContent);
-    setSnapshot((current) => {
-      if (!current) return current;
-      const existing = current.notes.find((note) => note.dayKey === dayKey);
-      const note: NoteEntry = {
-        id: existing?.id ?? `note-${dayKey}`,
-        dayKey,
-        content: nextContent,
-        createdAt: existing?.createdAt ?? nowIso,
-        updatedAt: nowIso,
-      };
-      return {
-        ...current,
-        notes: existing
-          ? current.notes.map((entry) => entry.id === existing.id ? note : entry)
-          : [...current.notes, note],
-      };
+    const existing = readySnapshot.notes.find((note) => note.dayKey === dayKey);
+    storeRef.current?.editNote({
+      id: existing?.id ?? `note-${dayKey}`,
+      dayKey, content: nextContent,
+      createdAt: existing?.createdAt ?? nowIso,
+      updatedAt: nowIso,
     });
   }
 
@@ -1005,38 +1033,39 @@ export default function NookPage() {
 
   function confirmImport() {
     if (!pendingImport) return;
-    const previous = captureUndo(copy.messages.previousDataRestored);
-    try {
-      localStorage.setItem(ROLLBACK_KEY, serializeBackup(readySnapshot));
-    } catch {
-      // In-memory undo still works for this session.
-    }
     const imported = ensureCurrentDay(pendingImport, todayKey, new Date().toISOString());
-    storageRecoveryBlockedRef.current = false;
-    setSnapshot(imported);
+    replaceWithUndo(imported, getNookCopy(imported.settings.language).messages.backupImported);
     setPendingImport(null);
     setSelectedNoteDay(todayKey);
-    notify(getNookCopy(imported.settings.language).messages.backupImported, previous);
   }
 
   function confirmReset() {
-    const previous = captureUndo(copy.messages.previousDataRestored);
-    try {
-      localStorage.setItem(ROLLBACK_KEY, serializeBackup(readySnapshot));
-    } catch {
-      // In-memory undo still works for this session.
-    }
     const fresh = DEFAULT_SNAPSHOT(new Date());
-    storageRecoveryBlockedRef.current = false;
-    setSnapshot({ ...fresh, settings: readySnapshot.settings });
+    const replacement = { ...fresh, settings: readySnapshot.settings };
+    replaceWithUndo(replacement, copy.messages.dataReset);
     setSelectedNoteDay(todayKey);
     setResetConfirmOpen(false);
-    notify(copy.messages.dataReset, previous);
+  }
+
+  function replaceWithUndo(replacement: NookSnapshot, message: string) {
+    let previous = readySnapshot;
+    storeRef.current?.replace(replacement, (latest) => {
+      previous = latest;
+      try {
+        localStorage.setItem(ROLLBACK_KEY, serializeBackup(latest));
+      } catch {
+        // The session still has its in-memory undo when storage is full.
+      }
+    });
+    notify(message, {
+      label: copy.messages.previousDataRestored, replacement, restore: () => previous,
+    });
   }
 
   function undoLastAction() {
     if (!undoState) return;
-    setSnapshot(undoState.snapshot);
+    setSnapshot((current) => undoState.replacement && JSON.stringify(undoState.replacement) !== JSON.stringify(current)
+      ? current : undoState.restore(current));
     setUndoState(null);
     setToast(undoState.label);
   }
@@ -1183,6 +1212,7 @@ export default function NookPage() {
                     guideAnchor={activationStep === 'anchor'}
                     tasks={snapshot.tasks}
                     onAddTask={addTask}
+                    onRepeatTask={repeatTask}
                     onToggleTask={toggleTask}
                     onDeleteTask={deleteTask}
                     onChangeTaskLane={changeTaskLane}
@@ -1461,7 +1491,7 @@ export default function NookPage() {
       {toast && (
         <div className="v2-toast" role="status" aria-live="polite">
           <span>{toast}</span>
-          {undoState && (
+          {undoState && (!undoState.replacement || undoState.replacement === snapshot) && (
             <button type="button" onClick={undoLastAction}>
               <ArrowCounterClockwise size={16} weight="bold" aria-hidden="true" />
               {copy.common.actions.undo}

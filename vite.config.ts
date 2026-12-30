@@ -2,6 +2,9 @@ import { cloudflare } from '@cloudflare/vite-plugin';
 import tailwindcss from '@tailwindcss/postcss';
 import vinext from 'vinext';
 import { defineConfig } from 'vite';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { cdnAdapter } from '@vinext/cloudflare/cache/cdn-adapter';
 
 const shouldPollForChanges = process.env.CHOKIDAR_USEPOLLING === 'true';
@@ -23,6 +26,19 @@ export default defineConfig(() => {
       ? { watch: { useFsEvents: false, usePolling: true } }
       : undefined,
     plugins: [
+      {
+        name: 'nook-offline-shell',
+        apply: 'build',
+        writeBundle(options) {
+          if (this.environment.name !== 'client' || !options.dir) return;
+          const assets = readdirSync(join(options.dir, '_next/static'), { recursive: true, encoding: 'utf8' })
+            .filter((file) => /\.(?:js|css|woff2?|otf|ttf)$/.test(file))
+            .map((file) => '/_next/static/' + file.replaceAll('\\', '/')).sort();
+          const worker = readFileSync('public/sw.js', 'utf8');
+          const version = createHash('sha256').update(worker + JSON.stringify(assets)).digest('hex').slice(0, 16);
+          writeFileSync(join(options.dir, 'sw.js'), `self.nookBuild = ${JSON.stringify({ version, assets })};\n${worker}`);
+        },
+      },
       vinext({
         cache: { cdn: cdnAdapter() },
       }),

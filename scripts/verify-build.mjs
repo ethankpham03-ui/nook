@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 
 const { default: worker } = await import('../dist/server/index.js');
 const response = await worker.fetch(
@@ -67,4 +67,18 @@ const manifest = JSON.parse(
 assert.equal(manifest.theme_color, '#faf9f5', 'The install theme must match Nook\'s light paper shell.');
 assert.equal(manifest.background_color, '#faf9f5', 'The launch surface must match Nook\'s light paper shell.');
 
-console.log('Production viewport and app chrome verified.');
+const client = new URL('../dist/client/', import.meta.url);
+const workerSource = await readFile(new URL('sw.js', client), 'utf8');
+const buildConfig = workerSource.match(/^self\.nookBuild = (\{[^\n]+\});/);
+assert.ok(buildConfig, 'The production service worker needs its build-specific precache list.');
+const precached = new Set(JSON.parse(buildConfig[1]).assets);
+for (const dir of ['chunks', 'css', 'media']) {
+  const prefix = '_next/static/' + dir + '/';
+  for (const file of await readdir(new URL(prefix, client))) {
+    if (/\.(js|css|woff2?|ttf|otf)$/.test(file)) {
+      assert.ok(precached.has('/' + prefix + file), `Offline shell is missing ${file}`);
+    }
+  }
+}
+
+console.log('Production viewport, app chrome and offline assets verified.');
