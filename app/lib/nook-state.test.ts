@@ -11,6 +11,7 @@ import {
   deriveEarlyFocusCompletionTiming,
   deriveFocusCompletionTiming,
   deriveDailyMetrics,
+  deriveTaskHistorySuggestions,
   isDayKey,
   isFocusTimerComplete,
   migrateV1Snapshot,
@@ -18,11 +19,12 @@ import {
   parseBackup,
   parseV2Snapshot,
   remainingFocusSeconds,
+  repeatTaskFromHistory,
   serializeBackup,
   toDayKey,
+  toggleTaskCompletion,
   weekDayKeys,
   weekStartDayKey,
-// @ts-expect-error Node's --experimental-strip-types ESM loader requires the explicit .ts extension.
 } from './nook-state.ts';
 import type {
   FocusSession,
@@ -84,6 +86,173 @@ test('task minute input preserves valid estimates and falls back to five minutes
   assert.equal(normalizeTaskMinutesInput(12), 5);
   assert.equal(normalizeTaskMinutesInput(725), 5);
   assert.equal(normalizeTaskMinutesInput(Number.NaN), 5);
+});
+
+test('task history keeps the newest local template and marks one already placed today', () => {
+  const suggestions = deriveTaskHistorySuggestions([
+    task({
+      id: 'older-review',
+      title: 'Review the brief',
+      category: 'Work',
+      minutes: 25,
+      lane: 'support',
+      dayKey: '2026-08-24',
+      updatedAt: '2026-08-24T08:00:00.000Z',
+    }),
+    task({
+      id: 'latest-review',
+      title: '  REVIEW   THE BRIEF ',
+      category: 'work',
+      minutes: 45,
+      lane: 'optional',
+      dayKey: '2026-08-26',
+      updatedAt: '2026-08-26T09:00:00.000Z',
+    }),
+    task({
+      id: 'past-anchor',
+      title: 'Write release notes',
+      category: '',
+      minutes: 30,
+      lane: 'anchor',
+      dayKey: '2026-08-25',
+    }),
+    task({
+      id: 'today-review',
+      title: 'Review the brief',
+      category: 'WORK',
+      minutes: 15,
+      lane: 'support',
+      done: true,
+      completedAt: NOW_ISO,
+    }),
+    task({
+      id: 'future-task',
+      title: 'Future task',
+      dayKey: '2026-08-28',
+    }),
+  ], TODAY);
+
+  assert.deepEqual(suggestions, [
+    {
+      sourceTaskId: 'latest-review',
+      title: 'REVIEW THE BRIEF',
+      category: 'work',
+      minutes: 45,
+      lane: 'optional',
+      lastUsedDayKey: '2026-08-26',
+      alreadyPlaced: true,
+      placedLane: 'support',
+    },
+    {
+      sourceTaskId: 'past-anchor',
+      title: 'Write release notes',
+      category: '',
+      minutes: 30,
+      lane: 'anchor',
+      lastUsedDayKey: '2026-08-25',
+      alreadyPlaced: false,
+      placedLane: null,
+    },
+  ]);
+});
+
+test('repeating task history creates one fresh instance and preserves the active Anchor invariant', () => {
+  const snapshot = DEFAULT_SNAPSHOT(NOW);
+  snapshot.tasks = [
+    task({
+      id: 'past-anchor',
+      title: 'Plan tomorrow',
+      category: 'Planning',
+      minutes: 45,
+      lane: 'anchor',
+      dayKey: '2026-08-26',
+      done: true,
+      completedAt: '2026-08-26T09:00:00.000Z',
+      checklist: [{
+        id: 'old-check',
+        title: 'Open calendar',
+        done: true,
+        createdAt: '2026-08-26T08:00:00.000Z',
+        updatedAt: '2026-08-26T09:00:00.000Z',
+        completedAt: '2026-08-26T09:00:00.000Z',
+      }],
+    }),
+    task({ id: 'current-anchor', title: 'Ship release', lane: 'anchor' }),
+  ];
+  const original = structuredClone(snapshot);
+
+  const repeated = repeatTaskFromHistory(snapshot, 'past-anchor', TODAY, 'repeated-anchor', NOW);
+
+  assert.equal(repeated.status, 'added');
+  assert.equal(repeated.replacedAnchor, true);
+  assert.equal(repeated.taskId, 'repeated-anchor');
+  assert.deepEqual(snapshot, original, 'repeating must not mutate dated history');
+  assert.deepEqual(repeated.snapshot.tasks[0], {
+    id: 'repeated-anchor',
+    title: 'Plan tomorrow',
+    category: 'Planning',
+    minutes: 45,
+    done: false,
+    lane: 'anchor',
+    dayKey: TODAY,
+    createdAt: NOW_ISO,
+    updatedAt: NOW_ISO,
+    completedAt: null,
+    checklist: [],
+  });
+  assert.equal(
+    repeated.snapshot.tasks.find((item) => item.id === 'current-anchor')?.lane,
+    'support',
+  );
+  assert.equal(
+    repeated.snapshot.tasks.filter((item) => item.dayKey === TODAY && item.lane === 'anchor' && !item.done).length,
+    1,
+  );
+
+  const duplicate = repeatTaskFromHistory(
+    repeated.snapshot,
+    'past-anchor',
+    TODAY,
+    'second-repeat',
+    NOW,
+  );
+  assert.equal(duplicate.status, 'already-placed');
+  assert.equal(duplicate.snapshot, repeated.snapshot);
+  assert.equal(duplicate.snapshot.tasks.some((item) => item.id === 'second-repeat'), false);
+});
+
+test('reopening an Anchor keeps the current Anchor and preserves other days', () => {
+  const old = task({ id: 'old', lane: 'anchor', done: true, completedAt: NOW_ISO });
+  const active = task({ id: 'active', lane: 'anchor' });
+  const yesterday = task({ id: 'yesterday', lane: 'anchor', dayKey: addDays(TODAY, -1) });
+  const tasks = toggleTaskCompletion([old, active, yesterday], old.id, NOW_ISO);
+  assert.deepEqual(tasks[0], { ...old, lane: 'support', done: false, completedAt: null });
+  assert.equal(tasks[1], active);
+  assert.equal(tasks[2], yesterday);
+  assert.equal(toggleTaskCompletion([old, yesterday], old.id, NOW_ISO)[0].lane, 'anchor');
+});
+
+test('older backups with duplicate active Anchors keep every task and one Anchor per day', () => {
+  const snapshot = DEFAULT_SNAPSHOT(NOW);
+  snapshot.tasks = [
+    task({ id: 'latest', lane: 'anchor' }), task({ id: 'earlier', lane: 'anchor' }),
+    task({ id: 'finished', lane: 'anchor', done: true, completedAt: NOW_ISO }),
+    task({ id: 'yesterday', lane: 'anchor', dayKey: addDays(TODAY, -1) }),
+  ];
+  assert.deepEqual(parseBackup(snapshot).tasks.map((item) => item.lane), ['anchor', 'support', 'anchor', 'anchor']);
+});
+
+test('repeated Unicode titles and categories stay exportable at the input limits', () => {
+  const snapshot = DEFAULT_SNAPSHOT(NOW);
+  const source = task({
+    title: 'x'.repeat(999) + 'ﬃ', category: 'x'.repeat(99) + 'ﬃ', dayKey: addDays(TODAY, -1),
+  });
+  snapshot.tasks = [source];
+  const result = repeatTaskFromHistory(snapshot, source.id, TODAY, 'new', NOW);
+  const restored = parseBackup(serializeBackup(result.snapshot));
+  assert.equal(restored.tasks[0].category, source.category);
+  assert.equal(restored.tasks[0].title, source.title);
+  assert.equal(deriveTaskHistorySuggestions(restored.tasks, TODAY)[0].alreadyPlaced, true);
 });
 
 test('legacy v2 snapshots default to English without replaying onboarding', () => {

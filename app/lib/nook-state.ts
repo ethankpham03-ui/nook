@@ -76,6 +76,24 @@ export type Task = {
   checklist: ChecklistItem[];
 };
 
+export type TaskHistorySuggestion = {
+  sourceTaskId: string;
+  title: string;
+  category: string;
+  minutes: number;
+  lane: TaskLane;
+  lastUsedDayKey: string;
+  alreadyPlaced: boolean;
+  placedLane: TaskLane | null;
+};
+
+export type RepeatTaskResult = {
+  snapshot: NookSnapshot;
+  status: 'added' | 'already-placed' | 'source-missing';
+  taskId: string | null;
+  replacedAnchor: boolean;
+};
+
 export type Habit = {
   id: string;
   label: string;
@@ -311,6 +329,165 @@ export function addDays(dayKey: string, amount: number): string {
   const date = parseDayKey(dayKey);
   date.setDate(date.getDate() + amount);
   return toDayKey(date);
+}
+
+function cleanTaskTemplateText(value: string): string {
+  return value
+    .trim()
+    .replace(/\s+/gu, ' ');
+}
+
+function normalizeTaskTemplateText(value: string): string {
+  return cleanTaskTemplateText(value.normalize('NFKC')).toLowerCase();
+}
+
+/** Reopening an old Anchor keeps a newer active Anchor in place. */
+export function toggleTaskCompletion(tasks: Task[], taskId: string, nowIso: string): Task[] {
+  const target = tasks.find((task) => task.id === taskId);
+  if (!target) return tasks;
+  const needsSupport = target.done && target.lane === 'anchor' && tasks.some((task) =>
+    task.dayKey === target.dayKey && task.lane === 'anchor' && !task.done);
+  return tasks.map((task) => task.id === taskId ? {
+    ...task,
+    done: !task.done,
+    lane: needsSupport ? 'support' : task.lane,
+    completedAt: task.done ? null : nowIso,
+    updatedAt: nowIso,
+  } : task);
+}
+
+function taskTemplateKey(task: Pick<Task, 'title' | 'category'>): string {
+  return `${normalizeTaskTemplateText(task.title)}\u0000${normalizeTaskTemplateText(task.category)}`;
+}
+
+function taskRecencyTimestamp(task: Task): string {
+  return task.updatedAt ?? task.createdAt ?? task.completedAt ?? '';
+}
+
+/**
+ * Builds a small, local-only reuse list from dated task instances. The newest
+ * occurrence owns the lane and estimate, while the current day only marks the
+ * suggestion as already placed so keyboard focus can remain stable after use.
+ */
+export function deriveTaskHistorySuggestions(
+  tasks: readonly Task[],
+  dayKey: string,
+  limitPerLane = 3,
+): TaskHistorySuggestion[] {
+  if (!isDayKey(dayKey)) fail(`Invalid day key: ${String(dayKey)}`);
+  if (!Number.isInteger(limitPerLane) || limitPerLane < 1) {
+    fail('Task history limit must be a positive integer');
+  }
+
+  const placedToday = new Map(
+    tasks
+      .filter((task) => task.dayKey === dayKey)
+      .map((task) => [taskTemplateKey(task), task.lane] as const),
+  );
+  const pastTasks = tasks
+    .filter((task) => task.dayKey < dayKey)
+    .map((task, index) => ({ index, task }))
+    .sort((left, right) => (
+      right.task.dayKey.localeCompare(left.task.dayKey)
+      || taskRecencyTimestamp(right.task).localeCompare(taskRecencyTimestamp(left.task))
+      || left.index - right.index
+    ));
+  const seenTemplates = new Set<string>();
+  const laneCounts: Record<TaskLane, number> = { anchor: 0, support: 0, optional: 0 };
+  const suggestions: TaskHistorySuggestion[] = [];
+
+  for (const { task } of pastTasks) {
+    const templateKey = taskTemplateKey(task);
+    if (seenTemplates.has(templateKey)) continue;
+    seenTemplates.add(templateKey);
+    if (laneCounts[task.lane] >= limitPerLane) continue;
+
+    laneCounts[task.lane] += 1;
+    suggestions.push({
+      sourceTaskId: task.id,
+      title: cleanTaskTemplateText(task.title),
+      category: cleanTaskTemplateText(task.category),
+      minutes: task.minutes,
+      lane: task.lane,
+      lastUsedDayKey: task.dayKey,
+      alreadyPlaced: placedToday.has(templateKey),
+      placedLane: placedToday.get(templateKey) ?? null,
+    });
+  }
+
+  return suggestions;
+}
+
+/** Creates one fresh daily instance from a past task without mutating history. */
+export function repeatTaskFromHistory(
+  snapshot: NookSnapshot,
+  sourceTaskId: string,
+  dayKey: string,
+  newTaskId: string,
+  now: DateInput = new Date(),
+): RepeatTaskResult {
+  if (!isDayKey(dayKey)) fail(`Invalid day key: ${String(dayKey)}`);
+  if (!newTaskId.trim()) fail('Repeated task id must not be empty');
+  if (snapshot.tasks.some((task) => task.id === newTaskId)) fail('Repeated task id must be unique');
+
+  const source = snapshot.tasks.find((task) => task.id === sourceTaskId && task.dayKey < dayKey);
+  if (!source) {
+    return {
+      snapshot,
+      status: 'source-missing',
+      taskId: null,
+      replacedAnchor: false,
+    };
+  }
+
+  const sourceKey = taskTemplateKey(source);
+  const alreadyPlaced = snapshot.tasks.some((task) => (
+    task.dayKey === dayKey && taskTemplateKey(task) === sourceKey
+  ));
+  if (alreadyPlaced) {
+    return {
+      snapshot,
+      status: 'already-placed',
+      taskId: null,
+      replacedAnchor: false,
+    };
+  }
+
+  const nowIso = toIsoTimestamp(now);
+  const replacedAnchor = source.lane === 'anchor' && snapshot.tasks.some((task) => (
+    task.dayKey === dayKey && task.lane === 'anchor' && !task.done
+  ));
+  const existingTasks = source.lane === 'anchor'
+    ? snapshot.tasks.map((task) => (
+      task.dayKey === dayKey && task.lane === 'anchor' && !task.done
+        ? { ...task, lane: 'support' as TaskLane, updatedAt: nowIso }
+        : task
+    ))
+    : snapshot.tasks;
+  const repeatedTask: Task = {
+    id: newTaskId,
+    title: cleanTaskTemplateText(source.title),
+    category: cleanTaskTemplateText(source.category),
+    minutes: source.minutes,
+    done: false,
+    lane: source.lane,
+    dayKey,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    completedAt: null,
+    checklist: [],
+  };
+
+  return {
+    snapshot: {
+      ...snapshot,
+      tasks: [repeatedTask, ...existingTasks],
+      selectedTaskId: newTaskId,
+    },
+    status: 'added',
+    taskId: newTaskId,
+    replacedAnchor,
+  };
 }
 
 /**
@@ -692,6 +869,13 @@ export function parseV2Snapshot(value: unknown): NookSnapshot {
 
   const tasks = readArray(snapshot.tasks, 'snapshot.tasks', MAX_TASKS)
     .map((task, index) => parseTask(task, `snapshot.tasks[${index}]`));
+  // Older snapshots could contain several unfinished Anchors on the same day.
+  const anchorDays = new Set<string>();
+  for (const task of tasks) {
+    if (task.lane !== 'anchor' || task.done) continue;
+    if (anchorDays.has(task.dayKey)) task.lane = 'support';
+    else anchorDays.add(task.dayKey);
+  }
   const habits = readArray(snapshot.habits, 'snapshot.habits', MAX_HABITS)
     .map((habit, index) => parseHabit(habit, `snapshot.habits[${index}]`));
   const habitLogs = readArray(snapshot.habitLogs, 'snapshot.habitLogs', MAX_HABIT_LOGS)

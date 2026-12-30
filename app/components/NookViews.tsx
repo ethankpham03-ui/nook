@@ -32,6 +32,7 @@ import {
   NOOK_INPUT_LIMITS,
   TASK_MINUTES_INPUT,
   currentHabitStreak,
+  deriveTaskHistorySuggestions,
   normalizeTaskMinutesInput,
 } from '../lib/nook-state';
 import type {
@@ -121,6 +122,7 @@ export interface TodayViewProps {
   onChangeTaskLane: (taskId: string, lane: TaskLane) => void;
   onDeleteTask: (taskId: string) => void;
   onFocusTask?: (taskId: string) => void;
+  onRepeatTask: (sourceTaskId: string) => void;
   onSetCapacity: (minutes: number) => void;
   onToggleTask: (taskId: string) => void;
   tasks: readonly Task[];
@@ -660,6 +662,7 @@ export function TodayView({
   onChangeTaskLane,
   onDeleteTask,
   onFocusTask,
+  onRepeatTask,
   onSetCapacity,
   onToggleTask,
   tasks,
@@ -682,6 +685,10 @@ export function TodayView({
   const [taskLane, setTaskLane] = useState<TaskLane>('anchor' as TaskLane);
 
   const todayTasks = tasks.filter((task) => task.dayKey === dayKey);
+  const historySuggestions = useMemo(
+    () => deriveTaskHistorySuggestions(tasks, dayKey),
+    [dayKey, tasks],
+  );
   const plannedMinutes = todayTasks.reduce((total, task) => total + Math.max(0, task.minutes), 0);
   const completedMinutes = todayTasks
     .filter((task) => task.done)
@@ -759,6 +766,7 @@ export function TodayView({
         {TASK_LANE_IDS.map((lane) => {
           const laneCopy = taskLaneCopy(copy, lane);
           const laneTasks = todayTasks.filter((task) => task.lane === lane);
+          const laneHistory = historySuggestions.filter((task) => task.lane === lane);
           const unfinishedCount = laneTasks.filter((task) => !task.done).length;
 
           return (
@@ -771,69 +779,122 @@ export function TodayView({
                 <span className="v2-measure">{formatCount(unfinishedCount, terms.open)}</span>
               </div>
 
-              {laneTasks.length ? (
-                <ul className="v2-task-list">
-                  {laneTasks.map((task) => (
-                    <li key={task.id} className="v2-task-row" data-complete={task.done ? 'true' : 'false'}>
-                      <button
-                        type="button"
-                        className="v2-icon-button v2-task-row__toggle"
-                        onClick={() => onToggleTask(task.id)}
-                        aria-label={task.done
-                          ? copy.today.taskA11y.markIncomplete(task.title)
-                          : copy.today.taskA11y.complete(task.title)}
-                        aria-pressed={task.done}
-                      >
-                        {task.done
-                          ? <Check size={17} weight="bold" aria-hidden="true" />
-                          : <Circle size={17} weight="bold" aria-hidden="true" />}
-                      </button>
-                      <div className="v2-task-row__body">
-                        <p className="v2-task-row__title">{task.title}</p>
-                        <p className="v2-task-row__meta">
-                          {task.category || copy.today.capture.categoryPlaceholder} · {formatMinutes(task.minutes)}
-                          {task.checklist.length > 0 && ` · ${formatCount(task.checklist.length, terms.checklist)}`}
-                        </p>
-                      </div>
-                      <label className="v2-task-row__lane-control">
-                        <span className="v2-visually-hidden">
-                          {copy.today.taskA11y.lane(task.title, taskLaneCopy(copy, task.lane).label)}
-                        </span>
-                        <select
-                          className="v2-field v2-field--compact"
-                          value={task.lane}
-                          onChange={(event) => onChangeTaskLane(task.id, event.target.value as TaskLane)}
-                          aria-label={copy.today.taskA11y.lane(task.title, taskLaneCopy(copy, task.lane).label)}
-                        >
-                          {TASK_LANE_IDS.map((option) => (
-                            <option key={option} value={option}>{taskLaneCopy(copy, option).label}</option>
-                          ))}
-                        </select>
-                      </label>
-                      {onFocusTask && !task.done && (
+              <div className="v2-task-lane__content">
+                {laneTasks.length ? (
+                  <ul className="v2-task-list">
+                    {laneTasks.map((task) => (
+                      <li key={task.id} className="v2-task-row" data-complete={task.done ? 'true' : 'false'}>
                         <button
                           type="button"
-                          className="v2-icon-button"
-                          onClick={() => onFocusTask(task.id)}
-                          aria-label={copy.today.taskA11y.focus(task.title)}
+                          className="v2-icon-button v2-task-row__toggle"
+                          onClick={() => onToggleTask(task.id)}
+                          aria-label={task.done
+                            ? copy.today.taskA11y.markIncomplete(task.title)
+                            : copy.today.taskA11y.complete(task.title)}
+                          aria-pressed={task.done}
                         >
-                          <Play size={17} weight="bold" aria-hidden="true" />
+                          {task.done
+                            ? <Check size={17} weight="bold" aria-hidden="true" />
+                            : <Circle size={17} weight="bold" aria-hidden="true" />}
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        className="v2-icon-button v2-icon-button--danger"
-                        onClick={() => onDeleteTask(task.id)}
-                        aria-label={copy.today.taskA11y.delete(task.title)}
-                      >
-                        <Trash size={17} weight="bold" aria-hidden="true" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="v2-empty-state">{copy.today.emptyLane}</p>
-              )}
+                        <div className="v2-task-row__body">
+                          <p className="v2-task-row__title">{task.title}</p>
+                          <p className="v2-task-row__meta">
+                            {task.category || copy.today.capture.categoryPlaceholder} · {formatMinutes(task.minutes)}
+                            {task.checklist.length > 0 && ` · ${formatCount(task.checklist.length, terms.checklist)}`}
+                          </p>
+                        </div>
+                        <label className="v2-task-row__lane-control">
+                          <span className="v2-visually-hidden">
+                            {copy.today.taskA11y.lane(task.title, taskLaneCopy(copy, task.lane).label)}
+                          </span>
+                          <select
+                            className="v2-field v2-field--compact"
+                            value={task.lane}
+                            onChange={(event) => onChangeTaskLane(task.id, event.target.value as TaskLane)}
+                            aria-label={copy.today.taskA11y.lane(task.title, taskLaneCopy(copy, task.lane).label)}
+                          >
+                            {TASK_LANE_IDS.map((option) => (
+                              <option key={option} value={option}>{taskLaneCopy(copy, option).label}</option>
+                            ))}
+                          </select>
+                        </label>
+                        {onFocusTask && !task.done && (
+                          <button
+                            type="button"
+                            className="v2-icon-button"
+                            onClick={() => onFocusTask(task.id)}
+                            aria-label={copy.today.taskA11y.focus(task.title)}
+                          >
+                            <Play size={17} weight="bold" aria-hidden="true" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="v2-icon-button v2-icon-button--danger"
+                          onClick={() => onDeleteTask(task.id)}
+                          aria-label={copy.today.taskA11y.delete(task.title)}
+                        >
+                          <Trash size={17} weight="bold" aria-hidden="true" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="v2-empty-state">{copy.today.emptyLane}</p>
+                )}
+
+                {laneHistory.length > 0 && (
+                  <div
+                    className="v3-task-history"
+                    role="group"
+                    aria-labelledby={`v3-task-history-${lane}`}
+                  >
+                    <div className="v3-task-history__heading">
+                      <p id={`v3-task-history-${lane}`}>{copy.today.history.title}</p>
+                      <span>{copy.today.history.description}</span>
+                    </div>
+                    <ul className="v3-task-history__list">
+                      {laneHistory.map((task) => {
+                        const historyMeta = [
+                          task.category,
+                          formatMinutes(task.minutes),
+                          formatDayKey(task.lastUsedDayKey, 'weekdayShort'),
+                        ].filter(Boolean).join(' · ');
+                        const laneLabel = taskLaneCopy(copy, task.placedLane ?? task.lane).label;
+
+                        return (
+                          <li key={task.sourceTaskId}>
+                            <button
+                              type="button"
+                              className="v3-task-history__button"
+                              data-placed={task.alreadyPlaced ? 'true' : 'false'}
+                              aria-disabled={task.alreadyPlaced}
+                              aria-label={task.alreadyPlaced
+                                ? copy.today.history.addedA11y(task.title, laneLabel)
+                                : copy.today.history.addA11y(task.title, laneLabel)}
+                              onClick={() => {
+                                if (!task.alreadyPlaced) onRepeatTask(task.sourceTaskId);
+                              }}
+                            >
+                              <ArrowCounterClockwise size={17} weight="bold" aria-hidden="true" />
+                              <span className="v3-task-history__body">
+                                <strong>{task.title}</strong>
+                                <small>{historyMeta}</small>
+                              </span>
+                              <span className="v3-task-history__action">
+                                {task.alreadyPlaced
+                                  ? copy.today.history.addedToday
+                                  : copy.today.history.addAgain}
+                              </span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                )}
+              </div>
             </section>
           );
         })}

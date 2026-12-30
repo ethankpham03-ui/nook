@@ -8,7 +8,6 @@ import {
   createAppearanceBootstrap,
   createStandaloneViewportBootstrap,
   syncNookAppChrome,
-// @ts-expect-error Node's --experimental-strip-types ESM loader requires the explicit .ts extension.
 } from './display-mode.ts';
 
 const BROWSER_VIEWPORT_CONTENT = 'width=device-width, initial-scale=1, viewport-fit=cover';
