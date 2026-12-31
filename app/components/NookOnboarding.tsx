@@ -11,6 +11,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { getNookCopy } from '../lib/i18n';
 import type { NookCopy } from '../lib/i18n';
 import type { Language } from '../lib/nook-state';
+import { NepMascot } from './NepMascot';
 
 export type NookOnboardingResult = {
   openMorningPlan: boolean;
@@ -30,7 +31,7 @@ function focusableElements(container: HTMLElement): HTMLElement[] {
   )).filter((element) => !element.hidden && element.getAttribute('aria-hidden') !== 'true');
 }
 
-function StepVisual({ copy, step }: { copy: NookCopy['onboarding']; step: number }) {
+function StepVisual({ copy, step, greeted }: { copy: NookCopy['onboarding']; step: number; greeted: boolean }) {
   if (step === 1) {
     return (
       <div className="v3-onboarding__visual" data-variant="journey">
@@ -75,9 +76,8 @@ function StepVisual({ copy, step }: { copy: NookCopy['onboarding']; step: number
 
   return (
     <div className="v3-onboarding__visual" aria-hidden="true">
-      <span className="v3-onboarding__visual-orbit" />
-      <span className="v3-onboarding__visual-mark">
-        <SunHorizon size={48} weight="bold" />
+      <span className="v3-onboarding__visual-orbit">
+        <NepMascot pose="greeting" settled={greeted} />
       </span>
     </div>
   );
@@ -89,6 +89,7 @@ export function NookOnboarding({
   onComplete,
 }: NookOnboardingProps) {
   const [step, setStep] = useState(0);
+  const [greeted, setGreeted] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
   const selectedLanguageRef = useRef<HTMLButtonElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -225,7 +226,7 @@ export function NookOnboarding({
         </div>
 
         <div className="v3-onboarding__body">
-          <StepVisual copy={copy} step={step} />
+          <StepVisual copy={copy} step={step} greeted={greeted} />
           <div className="v3-onboarding__copy">
             <h1 ref={titleRef} id={titleId} tabIndex={-1}>{content.title}</h1>
             <p id={descriptionId}>{content.description}</p>
@@ -289,7 +290,10 @@ export function NookOnboarding({
             <button
               className="v3-onboarding__button v3-onboarding__button--primary"
               type="button"
-              onClick={() => setStep((current) => Math.min(TOTAL_STEPS - 1, current + 1))}
+              onClick={() => {
+                setGreeted(true);
+                setStep((current) => Math.min(TOTAL_STEPS - 1, current + 1));
+              }}
             >
               {copy.next}
               <ArrowRight size={18} weight="bold" aria-hidden="true" />

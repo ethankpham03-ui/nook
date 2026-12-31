@@ -1,12 +1,17 @@
 const CACHE = 'nook-shell-' + (self.nookBuild?.version || 'development');
 const OFFLINE_URL = '/';
-const APP_SHELL = [
-  OFFLINE_URL,
-  '/manifest.webmanifest',
-  '/icons/nook-mark.svg',
+const ICONS = [
+  '/favicon.ico',
+  '/icon.png',
+  '/apple-icon.png',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/icon-maskable-512.png',
+];
+const APP_SHELL = [
+  OFFLINE_URL,
+  '/manifest.webmanifest',
+  ...ICONS,
   '/fonts/1ftv-wolfers-regular.otf',
   '/fonts/1ftv-coolvetica-condensed-rg.otf',
   '/fonts/geist-regular.ttf',
@@ -41,10 +46,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  if (APP_SHELL.includes(new URL(request.url).pathname)) {
+  const { pathname } = new URL(request.url);
+  if (APP_SHELL.includes(pathname)) {
     event.respondWith((async () => {
       const cache = await caches.open(CACHE);
-      return await cache.match(request) || fetch(request);
+      // Manifest icons and file-based metadata append versions to the same files.
+      return await cache.match(request, { ignoreSearch: ICONS.includes(pathname) }) || fetch(request);
     })());
   }
 });

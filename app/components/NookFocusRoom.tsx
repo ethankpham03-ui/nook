@@ -12,6 +12,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useNookI18n } from '../lib/i18n';
 import { NOOK_INPUT_LIMITS } from '../lib/nook-state';
 import type { FocusSession, FocusTimer } from '../lib/nook-state';
+import { NepMascot } from './NepMascot';
 
 export type FocusRoomRect = {
   left: number;
@@ -320,6 +321,7 @@ export function FocusRoom({
         </header>
 
         <section ref={bannerRef} className="v3-focus-room__banner" data-state={roomState} role="status" aria-live="polite" aria-atomic="true">
+          {completedSession && <NepMascot key={completedSession.id} pose="celebrate" />}
           <StatusIcon size={30} weight="bold" aria-hidden="true" />
           <div className="v3-focus-room__banner-copy">
             <h1>{statusTitle}</h1>

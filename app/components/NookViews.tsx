@@ -28,6 +28,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNookI18n } from '../lib/i18n';
 import type { Language, NookCopy } from '../lib/i18n';
 import { DialogFrame } from './NookChrome';
+import { NepMascot } from './NepMascot';
 import {
   NOOK_INPUT_LIMITS,
   TASK_MINUTES_INPUT,
@@ -138,6 +139,7 @@ export interface HabitsViewProps {
 
 export interface FocusViewProps {
   dayKey: string;
+  dayClosed: boolean;
   onAddDistraction: (distraction: string) => void;
   onChangeIntention: (intention: string) => void;
   onChangeSessionNote: (note: string) => void;
@@ -354,6 +356,8 @@ export function HomeView({
   const hasMorningPlan = hasOpenedDay || todayTasks.length > 0;
   const hasShapedDay = todayTasks.some((task) => task.lane === ('anchor' as TaskLane));
   const hasReflection = Boolean(todayRecord?.closedAt);
+  const [closedOnEntry] = useState(todayRecord?.closedAt);
+  const homePose = hasReflection ? 'sleep' : todayTasks.length ? 'edge' : 'float';
 
   useEffect(() => {
     if (!guideNextMove) return;
@@ -559,10 +563,14 @@ export function HomeView({
         <section
           className="v2-quiet-move"
           aria-labelledby="v2-quiet-move-title"
+          data-nep={homePose}
           data-guided={guideNextMove && pendingAnchor ? 'true' : undefined}
         >
-          <div className="v2-quiet-move__icon" aria-hidden="true">
-            <ArrowRight size={22} weight="bold" />
+          <span className="v2-quiet-move__glow" aria-hidden="true" />
+          {homePose === 'edge' && <NepMascot pose="edge" wakeDay={dayKey} />}
+          {homePose === 'sleep' && <NepMascot pose="sleep" asleep={closedOnEntry === todayRecord?.closedAt} />}
+          <div className="v2-quiet-move__icon" aria-hidden={homePose !== 'float'}>
+            {homePose === 'float' ? <NepMascot pose="float" wakeDay={dayKey} /> : <ArrowRight size={22} weight="bold" />}
           </div>
           <p className="v2-quiet-move__label">{copy.home.quietMove.label}</p>
           <h2 id="v2-quiet-move-title" className="v2-quiet-move__title">{quietMoveTitle}</h2>
@@ -1185,6 +1193,7 @@ export function HabitsView({
 
 export function FocusView({
   dayKey,
+  dayClosed,
   onAddDistraction,
   onChangeIntention,
   onChangeSessionNote,
@@ -1251,6 +1260,7 @@ export function FocusView({
 
       <div className="v2-focus-view__grid">
         <section ref={timerCardRef} className="v2-focus-timer" aria-labelledby="v2-focus-timer-title">
+          <span className="v2-focus-timer__glow" aria-hidden="true" />
           <div className="v2-focus-timer__topline">
             <h2 id="v2-focus-timer-title">{copy.focus.timer.title}</h2>
             <div className="v2-focus-presets" aria-label={copy.focus.timer.presetsLabel}>
@@ -1278,15 +1288,18 @@ export function FocusView({
 
           <div className="v2-field-group v2-field-group--on-dark">
             <label htmlFor={intentionId}>{copy.focus.timer.intention}</label>
-            <input
-              id={intentionId}
-              className="v2-field v2-focus-timer__intention"
-              value={timer.intention}
-              onChange={(event) => onChangeIntention(event.target.value)}
-              maxLength={NOOK_INPUT_LIMITS.focusIntention}
-              placeholder={copy.focus.timer.intentionPlaceholder}
-              autoComplete="off"
-            />
+            <div className="v2-focus-timer__field">
+              {!timer.running && !timerHasProgress && <NepMascot pose="headphones" wakeDay={dayClosed ? undefined : dayKey} />}
+              <input
+                id={intentionId}
+                className="v2-field v2-focus-timer__intention"
+                value={timer.intention}
+                onChange={(event) => onChangeIntention(event.target.value)}
+                maxLength={NOOK_INPUT_LIMITS.focusIntention}
+                placeholder={copy.focus.timer.intentionPlaceholder}
+                autoComplete="off"
+              />
+            </div>
           </div>
 
           <div className="v2-focus-timer__actions">

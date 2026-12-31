@@ -1,6 +1,7 @@
 'use client';
 
 import Image from 'next/image';
+import { NOOK_ICON } from '../lib/brand';
 import { getNookCopy } from '../lib/i18n';
 import type { Language } from '../lib/nook-state';
 
@@ -32,7 +33,7 @@ export function NookLaunch({ language, phase, ready = true, dark }: NookLaunchPr
     >
       <div className="v3-launch__brand" aria-hidden="true">
         <span className="v3-launch__aperture">
-          <Image src="/icons/nook-mark.svg" alt="" width={88} height={88} priority />
+          <Image src={NOOK_ICON} alt="" width={88} height={88} unoptimized priority />
         </span>
         <span className="v3-launch__wordmark">nook</span>
         {ready && <span className="v3-launch__tagline">{tagline}</span>}

@@ -30,6 +30,7 @@ import type {
 } from 'react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { NOOK_ICON } from '../lib/brand';
 import { useNookI18n } from '../lib/i18n';
 import type { DailyRecord, Language, Tab } from '../lib/nook-state';
 
@@ -124,7 +125,8 @@ export function NookHeader({
       >
         <Image
           className="v2-brand-mark"
-          src="/icons/nook-mark.svg"
+          src={NOOK_ICON}
+          unoptimized
           alt=""
           width={40}
           height={40}
