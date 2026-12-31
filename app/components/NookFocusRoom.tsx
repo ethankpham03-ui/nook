@@ -10,8 +10,10 @@ import { Timer } from '@phosphor-icons/react/Timer';
 import type { FormEvent } from 'react';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useNookI18n } from '../lib/i18n';
+import { actionIcon } from '../lib/ui-icons';
 import { NOOK_INPUT_LIMITS } from '../lib/nook-state';
 import type { FocusSession, FocusTimer } from '../lib/nook-state';
+import { NepMascot } from './NepMascot';
 
 export type FocusRoomRect = {
   left: number;
@@ -314,12 +316,13 @@ export function FocusRoom({
         <header className="v3-focus-room__header">
           <p id={titleId}>{roomCopy.title}</p>
           <button ref={minimizeRef} className="v3-focus-room__minimize" type="button" onClick={() => closePresentationRef.current?.()}>
-            <ArrowsIn size={19} weight="bold" aria-hidden="true" />
+            <ArrowsIn {...actionIcon} />
             {roomCopy.minimize}
           </button>
         </header>
 
         <section ref={bannerRef} className="v3-focus-room__banner" data-state={roomState} role="status" aria-live="polite" aria-atomic="true">
+          {completedSession && <NepMascot key={completedSession.id} pose="celebrate" />}
           <StatusIcon size={30} weight="bold" aria-hidden="true" />
           <div className="v3-focus-room__banner-copy">
             <h1>{statusTitle}</h1>
@@ -345,15 +348,15 @@ export function FocusRoom({
               if (completedSession) closePresentationRef.current?.();
               else onToggleTimer();
             }}>
-              {completedSession ? <CheckCircle size={20} weight="bold" aria-hidden="true" />
-                : timer.running ? <Pause size={20} weight="bold" aria-hidden="true" />
-                  : <Play size={20} weight="bold" aria-hidden="true" />}
+              {completedSession ? <CheckCircle {...actionIcon} />
+                : timer.running ? <Pause {...actionIcon} />
+                  : <Play {...actionIcon} />}
               {completedSession ? roomCopy.backToFocus : timer.running ? copy.focus.timer.pause : copy.focus.timer.resume}
             </button>
             {!completedSession && (
               <>
                 <button className="v2-button v3-focus-room__complete" type="button" onClick={onCompleteTimer}>
-                  <CheckCircle size={19} weight="bold" aria-hidden="true" />
+                  <CheckCircle {...actionIcon} />
                   {roomCopy.completeEarly}
                 </button>
                 <button
@@ -363,7 +366,7 @@ export function FocusRoom({
                   aria-controls={quickCaptureId}
                   onClick={() => setQuickCaptureOpen((open) => !open)}
                 >
-                  <NotePencil size={19} weight="bold" aria-hidden="true" />
+                  <NotePencil {...actionIcon} />
                   {roomCopy.quickCapture}
                 </button>
                 <button className="v2-button v3-focus-room__reset" type="button" onClick={() => {
@@ -371,7 +374,7 @@ export function FocusRoom({
                   onResetTimer();
                   closePresentationRef.current?.();
                 }}>
-                  <ArrowCounterClockwise size={19} weight="bold" aria-hidden="true" />
+                  <ArrowCounterClockwise {...actionIcon} />
                   {roomCopy.reset}
                 </button>
               </>

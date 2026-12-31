@@ -1,0 +1,571 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-31T08:27:39.328Z",
+  "title": "Design System: Nook",
+  "extensions": {
+    "colorMeta": {
+      "canvas": {
+        "role": "neutral",
+        "displayName": "Warm Canvas",
+        "canonical": "#f3f0e9",
+        "tonalRamp": [
+          "oklch(15% 0.00985 87.47)",
+          "oklch(26% 0.00985 87.47)",
+          "oklch(38% 0.00985 87.47)",
+          "oklch(49% 0.00985 87.47)",
+          "oklch(61% 0.00985 87.47)",
+          "oklch(72% 0.00985 87.47)",
+          "oklch(84% 0.00985 87.47)",
+          "oklch(95% 0.00985 87.47)"
+        ]
+      },
+      "shell": {
+        "role": "neutral",
+        "displayName": "Paper Shell",
+        "canonical": "#faf9f5",
+        "tonalRamp": [
+          "oklch(15% 0.00539 95.1)",
+          "oklch(26% 0.00539 95.1)",
+          "oklch(38% 0.00539 95.1)",
+          "oklch(49% 0.00539 95.1)",
+          "oklch(61% 0.00539 95.1)",
+          "oklch(72% 0.00539 95.1)",
+          "oklch(84% 0.00539 95.1)",
+          "oklch(95% 0.00539 95.1)"
+        ]
+      },
+      "card": {
+        "role": "neutral",
+        "displayName": "Clear Card",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "card-secondary": {
+        "role": "neutral",
+        "displayName": "Secondary Card",
+        "canonical": "#f8f6ef",
+        "tonalRamp": [
+          "oklch(15% 0.0095 93.57)",
+          "oklch(26% 0.0095 93.57)",
+          "oklch(38% 0.0095 93.57)",
+          "oklch(49% 0.0095 93.57)",
+          "oklch(61% 0.0095 93.57)",
+          "oklch(72% 0.0095 93.57)",
+          "oklch(84% 0.0095 93.57)",
+          "oklch(95% 0.0095 93.57)"
+        ]
+      },
+      "soft-surface": {
+        "role": "neutral",
+        "displayName": "Soft Surface",
+        "canonical": "#f0f1eb",
+        "tonalRamp": [
+          "oklch(15% 0.00802 114.22)",
+          "oklch(26% 0.00802 114.22)",
+          "oklch(38% 0.00802 114.22)",
+          "oklch(49% 0.00802 114.22)",
+          "oklch(61% 0.00802 114.22)",
+          "oklch(72% 0.00802 114.22)",
+          "oklch(84% 0.00802 114.22)",
+          "oklch(95% 0.00802 114.22)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Botanical Ink",
+        "canonical": "#1d211c",
+        "tonalRamp": [
+          "oklch(15% 0.01105 139.43)",
+          "oklch(26% 0.01105 139.43)",
+          "oklch(38% 0.01105 139.43)",
+          "oklch(49% 0.01105 139.43)",
+          "oklch(61% 0.01105 139.43)",
+          "oklch(72% 0.01105 139.43)",
+          "oklch(84% 0.01105 139.43)",
+          "oklch(95% 0.01105 139.43)"
+        ]
+      },
+      "charcoal": {
+        "role": "primary",
+        "displayName": "Botanical Charcoal",
+        "canonical": "#20231f",
+        "tonalRamp": [
+          "oklch(15% 0.00861 137.82)",
+          "oklch(26% 0.00861 137.82)",
+          "oklch(38% 0.00861 137.82)",
+          "oklch(49% 0.00861 137.82)",
+          "oklch(61% 0.00861 137.82)",
+          "oklch(72% 0.00861 137.82)",
+          "oklch(84% 0.00861 137.82)",
+          "oklch(95% 0.00861 137.82)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Accessible Olive Gray",
+        "canonical": "#687067",
+        "tonalRamp": [
+          "oklch(15% 0.01687 142.17)",
+          "oklch(26% 0.01687 142.17)",
+          "oklch(38% 0.01687 142.17)",
+          "oklch(49% 0.01687 142.17)",
+          "oklch(61% 0.01687 142.17)",
+          "oklch(72% 0.01687 142.17)",
+          "oklch(84% 0.01687 142.17)",
+          "oklch(95% 0.01687 142.17)"
+        ]
+      },
+      "subtle-text": {
+        "role": "neutral",
+        "displayName": "Contrast Olive",
+        "canonical": "#596056",
+        "tonalRamp": [
+          "oklch(15% 0.01799 136.16)",
+          "oklch(26% 0.01799 136.16)",
+          "oklch(38% 0.01799 136.16)",
+          "oklch(49% 0.01799 136.16)",
+          "oklch(61% 0.01799 136.16)",
+          "oklch(72% 0.01799 136.16)",
+          "oklch(84% 0.01799 136.16)",
+          "oklch(95% 0.01799 136.16)"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Divider",
+        "canonical": "rgba(30, 33, 28, 0.08)",
+        "tonalRamp": [
+          "oklch(15% 0.01031 132.68 / 0.08)",
+          "oklch(26% 0.01031 132.68 / 0.08)",
+          "oklch(38% 0.01031 132.68 / 0.08)",
+          "oklch(49% 0.01031 132.68 / 0.08)",
+          "oklch(61% 0.01031 132.68 / 0.08)",
+          "oklch(72% 0.01031 132.68 / 0.08)",
+          "oklch(84% 0.01031 132.68 / 0.08)",
+          "oklch(95% 0.01031 132.68 / 0.08)"
+        ]
+      },
+      "accent": {
+        "role": "primary",
+        "displayName": "Focus Lime",
+        "canonical": "#dfff64",
+        "tonalRamp": [
+          "oklch(15% 0.18129 119.88)",
+          "oklch(26% 0.18129 119.88)",
+          "oklch(38% 0.18129 119.88)",
+          "oklch(49% 0.18129 119.88)",
+          "oklch(61% 0.18129 119.88)",
+          "oklch(72% 0.18129 119.88)",
+          "oklch(84% 0.18129 119.88)",
+          "oklch(95% 0.18129 119.88)"
+        ]
+      },
+      "accent-ink": {
+        "role": "primary",
+        "displayName": "Accent Ink",
+        "canonical": "#20231f",
+        "tonalRamp": [
+          "oklch(15% 0.00861 137.82)",
+          "oklch(26% 0.00861 137.82)",
+          "oklch(38% 0.00861 137.82)",
+          "oklch(49% 0.00861 137.82)",
+          "oklch(61% 0.00861 137.82)",
+          "oklch(72% 0.00861 137.82)",
+          "oklch(84% 0.00861 137.82)",
+          "oklch(95% 0.00861 137.82)"
+        ]
+      },
+      "lavender": {
+        "role": "secondary",
+        "displayName": "Habit Lavender",
+        "canonical": "#e7d9ff",
+        "tonalRamp": [
+          "oklch(15% 0.05331 302.11)",
+          "oklch(26% 0.05331 302.11)",
+          "oklch(38% 0.05331 302.11)",
+          "oklch(49% 0.05331 302.11)",
+          "oklch(61% 0.05331 302.11)",
+          "oklch(72% 0.05331 302.11)",
+          "oklch(84% 0.05331 302.11)",
+          "oklch(95% 0.05331 302.11)"
+        ]
+      },
+      "tab-today": {
+        "role": "navigation",
+        "displayName": "Today Lime",
+        "canonical": "#dfff64",
+        "tonalRamp": [
+          "oklch(15% 0.18129 119.88)",
+          "oklch(26% 0.18129 119.88)",
+          "oklch(38% 0.18129 119.88)",
+          "oklch(49% 0.18129 119.88)",
+          "oklch(61% 0.18129 119.88)",
+          "oklch(72% 0.18129 119.88)",
+          "oklch(84% 0.18129 119.88)",
+          "oklch(95% 0.18129 119.88)"
+        ]
+      },
+      "tab-habits": {
+        "role": "navigation",
+        "displayName": "Habits Lavender",
+        "canonical": "#d8c1ff",
+        "tonalRamp": [
+          "oklch(15% 0.0882 301.53)",
+          "oklch(26% 0.0882 301.53)",
+          "oklch(38% 0.0882 301.53)",
+          "oklch(49% 0.0882 301.53)",
+          "oklch(61% 0.0882 301.53)",
+          "oklch(72% 0.0882 301.53)",
+          "oklch(84% 0.0882 301.53)",
+          "oklch(95% 0.0882 301.53)"
+        ]
+      },
+      "tab-home": {
+        "role": "navigation",
+        "displayName": "Home Champagne",
+        "canonical": "#fff1a8",
+        "tonalRamp": [
+          "oklch(15% 0.0929 98.63)",
+          "oklch(26% 0.0929 98.63)",
+          "oklch(38% 0.0929 98.63)",
+          "oklch(49% 0.0929 98.63)",
+          "oklch(61% 0.0929 98.63)",
+          "oklch(72% 0.0929 98.63)",
+          "oklch(84% 0.0929 98.63)",
+          "oklch(95% 0.0929 98.63)"
+        ]
+      },
+      "tab-focus": {
+        "role": "navigation",
+        "displayName": "Focus Aqua",
+        "canonical": "#8be3e0",
+        "tonalRamp": [
+          "oklch(15% 0.08512 192.89)",
+          "oklch(26% 0.08512 192.89)",
+          "oklch(38% 0.08512 192.89)",
+          "oklch(49% 0.08512 192.89)",
+          "oklch(61% 0.08512 192.89)",
+          "oklch(72% 0.08512 192.89)",
+          "oklch(84% 0.08512 192.89)",
+          "oklch(95% 0.08512 192.89)"
+        ]
+      },
+      "tab-notes": {
+        "role": "navigation",
+        "displayName": "Notes Peach",
+        "canonical": "#ffc6a3",
+        "tonalRamp": [
+          "oklch(15% 0.0803 52.91)",
+          "oklch(26% 0.0803 52.91)",
+          "oklch(38% 0.0803 52.91)",
+          "oklch(49% 0.0803 52.91)",
+          "oklch(61% 0.0803 52.91)",
+          "oklch(72% 0.0803 52.91)",
+          "oklch(84% 0.0803 52.91)",
+          "oklch(95% 0.0803 52.91)"
+        ]
+      },
+      "focus-ring": {
+        "role": "secondary",
+        "displayName": "Violet Focus",
+        "canonical": "#aa70ff",
+        "tonalRamp": [
+          "oklch(15% 0.20543 299.55)",
+          "oklch(26% 0.20543 299.55)",
+          "oklch(38% 0.20543 299.55)",
+          "oklch(49% 0.20543 299.55)",
+          "oklch(61% 0.20543 299.55)",
+          "oklch(72% 0.20543 299.55)",
+          "oklch(84% 0.20543 299.55)",
+          "oklch(95% 0.20543 299.55)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "1FTV Wolfers at its native 400 weight for view titles, onboarding, dialogs and the next quiet move."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Coolvetica Condensed for section headings and short titles within each view."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Coolvetica Condensed for body copy and task text, with Geist for missing Vietnamese glyphs."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Compact eyebrows, labels, buttons and navigation in Coolvetica Condensed."
+      },
+      "mono": {
+        "displayName": "Measured",
+        "purpose": "Geist Mono for timer numerals, Markdown, shortcuts and measured data."
+      }
+    },
+    "shadows": [
+      {
+        "name": "shell-ambient",
+        "value": "0 24px 80px rgba(31, 35, 29, 0.12)",
+        "purpose": "One wide shadow frames the paper shell."
+      },
+      {
+        "name": "dock-track",
+        "value": "0 18px 54px rgba(31,35,29,0.16), inset 0 1px 0 rgba(255,255,255,0.88)",
+        "purpose": "The floating dock has a single translucent track."
+      },
+      {
+        "name": "dock-lens",
+        "value": "0 13px 27px rgba(31,35,29,0.14), 0 0 30px color-mix(in srgb, var(--dock-accent, var(--tab-accent, #fff1a8)) 42%, transparent), inset 0 1px 1px rgba(255,255,255,0.92)",
+        "purpose": "One circular lens takes its tint from the destination under the pointer."
+      },
+      {
+        "name": "overlay",
+        "value": "0 26px 70px rgba(14,16,13,0.22)",
+        "purpose": "Dialogs and quick actions sit above the current view."
+      },
+      {
+        "name": "toast",
+        "value": "0 16px 42px rgba(14,16,13,0.22)",
+        "purpose": "Temporary feedback floats over the current view."
+      }
+    ],
+    "motion": [
+      {
+        "name": "feedback",
+        "value": "180ms",
+        "purpose": "Immediate feedback on routine controls."
+      },
+      {
+        "name": "state",
+        "value": "280ms",
+        "purpose": "Changes to selected, checked and active states."
+      },
+      {
+        "name": "tab",
+        "value": "480ms",
+        "purpose": "Directional movement between destinations begins on the first frame."
+      },
+      {
+        "name": "block",
+        "value": "520ms",
+        "purpose": "Major blocks settle in 500–520ms with 45ms offsets capped below 180ms."
+      },
+      {
+        "name": "element",
+        "value": "420ms",
+        "purpose": "Grouped elements arrive at 28ms intervals."
+      },
+      {
+        "name": "liquid-lens",
+        "value": "460ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "The lens settles over the committed destination."
+      },
+      {
+        "name": "ease-arrive",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Arrival curve for destination content and controls."
+      },
+      {
+        "name": "ease-standard",
+        "value": "cubic-bezier(0.4, 0, 0.2, 1)",
+        "purpose": "State and surface transitions."
+      },
+      {
+        "name": "ease-leave",
+        "value": "cubic-bezier(0.4, 0, 1, 1)",
+        "purpose": "Exits complete faster than arrivals."
+      },
+      {
+        "name": "launch",
+        "value": "1.9s",
+        "purpose": "The opening aperture reveals the mark, wordmark and localized tagline."
+      },
+      {
+        "name": "launch-exit",
+        "value": "420ms",
+        "purpose": "The opening sequence fades into the workspace."
+      },
+      {
+        "name": "reduced",
+        "value": "140ms ease-out",
+        "purpose": "Use a brief opacity fade for launch, onboarding and tab changes."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "compact-phone",
+        "value": "359px"
+      },
+      {
+        "name": "onboarding-compact",
+        "value": "380px"
+      },
+      {
+        "name": "task-actions",
+        "value": "480px"
+      },
+      {
+        "name": "settings",
+        "value": "560px"
+      },
+      {
+        "name": "focus-room",
+        "value": "680px"
+      },
+      {
+        "name": "phone",
+        "value": "720px"
+      },
+      {
+        "name": "task-lanes",
+        "value": "900px"
+      },
+      {
+        "name": "tablet",
+        "value": "980px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Opens task capture below the Today dayline.",
+      "html": "<button type=\"button\" class=\"ds-plus\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\" fill=\"currentColor\" viewBox=\"0 0 256 256\" aria-hidden=\"true\"><path d=\"M228,128a12,12,0,0,1-12,12H140v76a12,12,0,0,1-24,0V140H40a12,12,0,0,1,0-24h76V40a12,12,0,0,1,24,0v76h76A12,12,0,0,1,228,128Z\"></path></svg>Add task</button>",
+      "css": ".ds-plus { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:44px; border:0; background:#1d211c; color:#ffffff; border-radius:9999px; padding:10px 16px; font-family:var(--font-geist-sans, '1FTV Coolvetica Condensed Rg', Geist, 'Helvetica Neue', sans-serif); font-size:0.875rem; font-weight:600; line-height:1.4; letter-spacing:0.04em; word-spacing:0.04em; cursor:pointer; transition:filter 180ms ease, transform 180ms ease; } .ds-plus:hover { filter:brightness(.96); } .ds-plus:focus-visible { outline:3px solid #aa70ff; outline-offset:3px; } .ds-plus:active { transform:scale(.98); } @media (prefers-reduced-motion:reduce) { .ds-plus { transition:none; } .ds-plus:active { transform:none; } }"
+    },
+    {
+      "name": "Focus Button",
+      "kind": "button",
+      "refersTo": "button-focus",
+      "description": "Chartreuse action for starting a focus session.",
+      "html": "<button type=\"button\" class=\"ds-play\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\" fill=\"currentColor\" viewBox=\"0 0 256 256\" aria-hidden=\"true\"><path d=\"M234.49,111.07,90.41,22.94A20,20,0,0,0,60,39.87V216.13a20,20,0,0,0,30.41,16.93l144.08-88.13a19.82,19.82,0,0,0,0-33.86ZM84,208.85V47.15L216.16,128Z\"></path></svg>Start focus</button>",
+      "css": ".ds-play { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:44px; border:0; background:#dfff64; color:#20231f; border-radius:9999px; padding:10px 20px; font-family:var(--font-geist-sans, '1FTV Coolvetica Condensed Rg', Geist, 'Helvetica Neue', sans-serif); font-size:0.875rem; font-weight:600; line-height:1.4; letter-spacing:0.04em; word-spacing:0.04em; cursor:pointer; transition:filter 180ms ease, transform 180ms ease; } .ds-play:hover { filter:brightness(.96); } .ds-play:focus-visible { outline:3px solid #aa70ff; outline-offset:3px; } .ds-play:active { transform:scale(.98); } @media (prefers-reduced-motion:reduce) { .ds-play { transition:none; } .ds-play:active { transform:none; } }"
+    },
+    {
+      "name": "Utility Button",
+      "kind": "button",
+      "description": "A circular secondary control with an accessible name.",
+      "html": "<button type=\"button\" class=\"ds-gearsix\" aria-label=\"Open settings\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\" fill=\"currentColor\" viewBox=\"0 0 256 256\" aria-hidden=\"true\"><path d=\"M128,76a52,52,0,1,0,52,52A52.06,52.06,0,0,0,128,76Zm0,80a28,28,0,1,1,28-28A28,28,0,0,1,128,156Zm113.86-49.57A12,12,0,0,0,236,98.34L208.21,82.49l-.11-31.31a12,12,0,0,0-4.25-9.12,116,116,0,0,0-38-21.41,12,12,0,0,0-9.68.89L128,37.27,99.83,21.53a12,12,0,0,0-9.7-.9,116.06,116.06,0,0,0-38,21.47,12,12,0,0,0-4.24,9.1l-.14,31.34L20,98.35a12,12,0,0,0-5.85,8.11,110.7,110.7,0,0,0,0,43.11A12,12,0,0,0,20,157.66l27.82,15.85.11,31.31a12,12,0,0,0,4.25,9.12,116,116,0,0,0,38,21.41,12,12,0,0,0,9.68-.89L128,218.73l28.14,15.74a12,12,0,0,0,9.7.9,116.06,116.06,0,0,0,38-21.47,12,12,0,0,0,4.24-9.1l.14-31.34,27.81-15.81a12,12,0,0,0,5.85-8.11A110.7,110.7,0,0,0,241.86,106.43Zm-22.63,33.18-26.88,15.28a11.94,11.94,0,0,0-4.55,4.59c-.54,1-1.11,1.93-1.7,2.88a12,12,0,0,0-1.83,6.31L184.13,199a91.83,91.83,0,0,1-21.07,11.87l-27.15-15.19a12,12,0,0,0-5.86-1.53h-.29c-1.14,0-2.3,0-3.44,0a12.08,12.08,0,0,0-6.14,1.51L93,210.82A92.27,92.27,0,0,1,71.88,199l-.11-30.24a12,12,0,0,0-1.83-6.32c-.58-.94-1.16-1.91-1.7-2.88A11.92,11.92,0,0,0,63.7,155L36.8,139.63a86.53,86.53,0,0,1,0-23.24l26.88-15.28a12,12,0,0,0,4.55-4.58c.54-1,1.11-1.94,1.7-2.89a12,12,0,0,0,1.83-6.31L71.87,57A91.83,91.83,0,0,1,92.94,45.17l27.15,15.19a11.92,11.92,0,0,0,6.15,1.52c1.14,0,2.3,0,3.44,0a12.08,12.08,0,0,0,6.14-1.51L163,45.18A92.27,92.27,0,0,1,184.12,57l.11,30.24a12,12,0,0,0,1.83,6.32c.58.94,1.16,1.91,1.7,2.88A11.92,11.92,0,0,0,192.3,101l26.9,15.33A86.53,86.53,0,0,1,219.23,139.61Z\"></path></svg></button>",
+      "css": ".ds-gearsix { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:44px; border:0; background:#f0f1eb; color:#1d211c; width:44px; padding:0; border-radius:50%; font-family:var(--font-geist-sans, '1FTV Coolvetica Condensed Rg', Geist, 'Helvetica Neue', sans-serif); font-size:0.875rem; font-weight:600; line-height:1.4; letter-spacing:0.04em; word-spacing:0.04em; cursor:pointer; transition:filter 180ms ease, transform 180ms ease; } .ds-gearsix:hover { filter:brightness(.96); } .ds-gearsix:focus-visible { outline:3px solid #aa70ff; outline-offset:3px; } .ds-gearsix:active { transform:scale(.98); } @media (prefers-reduced-motion:reduce) { .ds-gearsix { transition:none; } .ds-gearsix:active { transform:none; } }"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "A tonal field with a full-opacity placeholder and a visible keyboard focus ring.",
+      "html": "<input class=\"ds-field\" aria-label=\"Task\" placeholder=\"What needs a place today?\">",
+      "css": ".ds-field { box-sizing:border-box; width:100%; min-height:44px; border:1px solid rgba(30, 33, 28, 0.08); background:#f0f1eb; color:#1d211c; border-radius:12px; padding:12px; font-family:var(--font-geist-sans, '1FTV Coolvetica Condensed Rg', Geist, 'Helvetica Neue', sans-serif); font-size:1.1rem; font-weight:400; line-height:1.6; letter-spacing:0.04em; word-spacing:0.04em; } .ds-field::placeholder { color:#596056; opacity:1; } .ds-field:hover { border-color:#687067; } .ds-field:focus-visible { outline:3px solid #aa70ff; outline-offset:3px; }"
+    },
+    {
+      "name": "Status Chip",
+      "kind": "chip",
+      "description": "Compact metadata for a note stored on this device.",
+      "html": "<span class=\"ds-chip\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" fill=\"currentColor\" viewBox=\"0 0 256 256\" aria-hidden=\"true\"><path d=\"M232.49,55.51l-32-32a12,12,0,0,0-17,0l-96,96A12,12,0,0,0,84,128v32a12,12,0,0,0,12,12h32a12,12,0,0,0,8.49-3.51l96-96A12,12,0,0,0,232.49,55.51ZM192,49l15,15L196,75,181,60Zm-69,99H108V133l56-56,15,15Zm105-7.43V208a20,20,0,0,1-20,20H48a20,20,0,0,1-20-20V48A20,20,0,0,1,48,28h67.43a12,12,0,0,1,0,24H52V204H204V140.57a12,12,0,0,1,24,0Z\"></path></svg>Local note</span>",
+      "css": ".ds-chip { display:inline-flex; align-items:center; min-height:30px; gap:6px; padding:5px 10px; background:#f0f1eb; color:#687067; border-radius:9999px; font-family:var(--font-geist-sans, '1FTV Coolvetica Condensed Rg', Geist, 'Helvetica Neue', sans-serif); font-size:0.875rem; font-weight:600; line-height:1.4; letter-spacing:0.04em; word-spacing:0.04em; }"
+    },
+    {
+      "name": "Paper Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Use a closed surface for related content. Today keeps a single open dayline.",
+      "html": "<section class=\"ds-card\"><h3>Quick capture</h3><p>Give the task a name, a realistic duration, and a place in today.</p></section>",
+      "css": ".ds-card { border:1px solid rgba(30, 33, 28, 0.08); background:#ffffff; color:#1d211c; border-radius:26px; padding:24px; font-family:var(--font-geist-sans, '1FTV Coolvetica Condensed Rg', Geist, 'Helvetica Neue', sans-serif); font-size:1.1rem; font-weight:400; line-height:1.6; letter-spacing:0.04em; word-spacing:0.04em; } .ds-card h3 { margin:0; font-family:var(--font-geist-sans, '1FTV Coolvetica Condensed Rg', Geist, 'Helvetica Neue', sans-serif); font-size:1.25rem; font-weight:600; line-height:1.2; letter-spacing:0.04em; word-spacing:0.04em; } .ds-card p { margin:8px 0 0; color:#687067; }"
+    },
+    {
+      "name": "Liquid Navigation",
+      "kind": "nav",
+      "description": "Five equal destinations with Home centered. One circular lens follows the previewed destination.",
+      "html": "<nav class=\"ds-dock\" aria-label=\"Nook sections\"><button type=\"button\" class=\"ds-tab\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"22\" height=\"22\" fill=\"currentColor\" viewBox=\"0 0 256 256\" aria-hidden=\"true\"><path d=\"M228,48V208a20,20,0,0,1-20,20H140a12,12,0,0,1,0-24h64V52H52v88a12,12,0,0,1-24,0V48A20,20,0,0,1,48,28H208A20,20,0,0,1,228,48ZM128.49,151.51a12,12,0,0,0-17,0L64,199,48.49,183.51a12,12,0,1,0-17,17l24,24a12,12,0,0,0,17,0l56-56A12,12,0,0,0,128.49,151.51Z\"></path></svg><span>Today</span></button><button type=\"button\" class=\"ds-tab\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"22\" height=\"22\" fill=\"currentColor\" viewBox=\"0 0 256 256\" aria-hidden=\"true\"><path d=\"M20,128A76.08,76.08,0,0,1,96,52h99l-3.52-3.51a12,12,0,1,1,17-17l24,24a12,12,0,0,1,0,17l-24,24a12,12,0,0,1-17-17L195,76H96a52.06,52.06,0,0,0-52,52,12,12,0,0,1-24,0Zm204-12a12,12,0,0,0-12,12,52.06,52.06,0,0,1-52,52H61l3.52-3.51a12,12,0,1,0-17-17l-24,24a12,12,0,0,0,0,17l24,24a12,12,0,1,0,17-17L61,204h99a76.08,76.08,0,0,0,76-76A12,12,0,0,0,224,116Z\"></path></svg><span>Habits</span></button><button type=\"button\" class=\"ds-tab\" aria-current=\"page\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"22\" height=\"22\" fill=\"currentColor\" viewBox=\"0 0 256 256\" aria-hidden=\"true\"><path d=\"M222.14,105.85l-80-80a20,20,0,0,0-28.28,0l-80,80A19.86,19.86,0,0,0,28,120v96a12,12,0,0,0,12,12h64a12,12,0,0,0,12-12V164h24v52a12,12,0,0,0,12,12h64a12,12,0,0,0,12-12V120A19.86,19.86,0,0,0,222.14,105.85ZM204,204H164V152a12,12,0,0,0-12-12H104a12,12,0,0,0-12,12v52H52V121.65l76-76,76,76Z\"></path></svg><span>Home</span></button><button type=\"button\" class=\"ds-tab\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"22\" height=\"22\" fill=\"currentColor\" viewBox=\"0 0 256 256\" aria-hidden=\"true\"><path d=\"M128,44a96,96,0,1,0,96,96A96.11,96.11,0,0,0,128,44Zm0,168a72,72,0,1,1,72-72A72.08,72.08,0,0,1,128,212ZM164.49,99.51a12,12,0,0,1,0,17l-28,28a12,12,0,0,1-17-17l28-28A12,12,0,0,1,164.49,99.51ZM92,16A12,12,0,0,1,104,4h48a12,12,0,0,1,0,24H104A12,12,0,0,1,92,16Z\"></path></svg><span>Focus</span></button><button type=\"button\" class=\"ds-tab\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"22\" height=\"22\" fill=\"currentColor\" viewBox=\"0 0 256 256\" aria-hidden=\"true\"><path d=\"M232.49,55.51l-32-32a12,12,0,0,0-17,0l-96,96A12,12,0,0,0,84,128v32a12,12,0,0,0,12,12h32a12,12,0,0,0,8.49-3.51l96-96A12,12,0,0,0,232.49,55.51ZM192,49l15,15L196,75,181,60Zm-69,99H108V133l56-56,15,15Zm105-7.43V208a20,20,0,0,1-20,20H48a20,20,0,0,1-20-20V48A20,20,0,0,1,48,28h67.43a12,12,0,0,1,0,24H52V204H204V140.57a12,12,0,0,1,24,0Z\"></path></svg><span>Notes</span></button></nav>",
+      "css": ".ds-dock { --ds-index:2; --ds-tint:#fff1a8; display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); position:relative; isolation:isolate; width:min(100%,430px); padding:6px; border-radius:9999px; background:rgba(250,249,245,.84); backdrop-filter:blur(16px) saturate(165%); box-shadow:0 18px 54px rgba(31,35,29,0.16), inset 0 1px 0 rgba(255,255,255,0.88); } .ds-dock::before { content:\"\"; position:absolute; z-index:-1; top:50%; left:6px; width:calc((100% - 12px) / 5); aspect-ratio:1; border-radius:50%; background:color-mix(in srgb,var(--ds-tint) 58%,white); box-shadow:0 13px 27px rgba(31,35,29,0.14), 0 0 30px color-mix(in srgb, var(--ds-tint) 42%, transparent), inset 0 1px 1px rgba(255,255,255,0.92); transform:translate(calc(var(--ds-index) * 100%),-50%); transition:transform 460ms cubic-bezier(0.16, 1, 0.3, 1), background 460ms ease; } .ds-tab { display:flex; flex-direction:column; gap:3px; justify-content:center; align-items:center; min-width:0; min-height:54px; padding:0; border:0; border-radius:9999px; background:transparent; color:#596056; font-family:var(--font-geist-sans, '1FTV Coolvetica Condensed Rg', Geist, 'Helvetica Neue', sans-serif); font-size:0.875rem; font-weight:600; line-height:1.4; letter-spacing:0.04em; word-spacing:0.04em; font-size:0.75rem; cursor:pointer; } .ds-tab[aria-current] { transform:translateY(-2px); color:#1d211c; } .ds-tab:is(:hover,:focus-visible) { color:#20231f; } .ds-tab:focus-visible { outline:3px solid #aa70ff; outline-offset:3px; } .ds-tab:active { transform:scale(.98); } .ds-dock:has(.ds-tab:nth-child(1):is(:hover,:focus-visible)) { --ds-index:0; --ds-tint:#dfff64; } .ds-dock:has(.ds-tab:nth-child(2):is(:hover,:focus-visible)) { --ds-index:1; --ds-tint:#d8c1ff; } .ds-dock:has(.ds-tab:nth-child(3):is(:hover,:focus-visible)) { --ds-index:2; --ds-tint:#fff1a8; } .ds-dock:has(.ds-tab:nth-child(4):is(:hover,:focus-visible)) { --ds-index:3; --ds-tint:#8be3e0; } .ds-dock:has(.ds-tab:nth-child(5):is(:hover,:focus-visible)) { --ds-index:4; --ds-tint:#ffc6a3; } @media (prefers-reduced-motion:reduce) { .ds-dock::before { transition:none; } } @media (prefers-reduced-transparency:reduce) { .ds-dock { backdrop-filter:none; background:#faf9f5; } } @media (forced-colors:active) { .ds-tab[aria-current] { outline:2px solid Highlight; } }"
+    },
+    {
+      "name": "Focus Timer",
+      "kind": "custom",
+      "description": "A single charcoal surface holds the timer grid and one lime glow.",
+      "html": "<section class=\"ds-timer\"><h3>Focus timer</h3><time datetime=\"PT25M\">25:00</time></section>",
+      "css": ".ds-timer { padding:24px; border-radius:48px 20px; background-color:#20231f; color:#ffffff; background-image:radial-gradient(circle at 100% 100%,color-mix(in srgb,#dfff64 30%,transparent),transparent 60%),linear-gradient(rgba(255,255,255,.025) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.025) 1px,transparent 1px); background-size:100% 100%,22px 22px,22px 22px; } .ds-timer h3 { margin:0; font-family:var(--font-geist-sans, '1FTV Coolvetica Condensed Rg', Geist, 'Helvetica Neue', sans-serif); font-size:0.875rem; font-weight:600; line-height:1.4; letter-spacing:0.04em; word-spacing:0.04em; text-transform:uppercase; } .ds-timer time { display:block; margin-top:24px; font-family:var(--font-geist-mono, 'Nook Mono', 'Nook Mono Ext', 'Geist Mono', SFMono-Regular, monospace); font-size:0.875rem; font-weight:400; line-height:1.5; letter-spacing:normal; word-spacing:normal; font-size:clamp(2rem,9vw,4rem); font-variant-numeric:tabular-nums; }"
+    },
+    {
+      "name": "Habits Field",
+      "kind": "custom",
+      "description": "The empty state sits inside the full lavender field. Recorded habits appear as circular orbits.",
+      "html": "<section class=\"ds-habits\"><h3>Today’s minimum versions</h3><p>No habits yet. Add one with a minimum version you can keep on a difficult day.</p></section>",
+      "css": ".ds-habits { background:#e7d9ff; color:#1d211c; padding:24px; border-radius:48px 20px; font-family:var(--font-geist-sans, '1FTV Coolvetica Condensed Rg', Geist, 'Helvetica Neue', sans-serif); font-size:1.1rem; font-weight:400; line-height:1.6; letter-spacing:0.04em; word-spacing:0.04em; } .ds-habits h3 { margin:0; font-family:var(--font-geist-sans, '1FTV Coolvetica Condensed Rg', Geist, 'Helvetica Neue', sans-serif); font-size:1.25rem; font-weight:600; line-height:1.2; letter-spacing:0.04em; word-spacing:0.04em; } .ds-habits p { text-align:center; padding:20px 28px; border-radius:50%; background:rgba(255,255,255,.24); border:1px dashed rgba(29,33,28,.28); margin:16px 0 0; }"
+    },
+    {
+      "name": "Quick Actions Heading",
+      "kind": "custom",
+      "description": "A compact dialog heading pairs the eyebrow and Wolfers title with a labelled close button.",
+      "html": "<section class=\"ds-dialog\"><button class=\"ds-close\" type=\"button\" aria-label=\"Close quick actions\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\" fill=\"currentColor\" viewBox=\"0 0 256 256\" aria-hidden=\"true\"><path d=\"M208.49,191.51a12,12,0,0,1-17,17L128,145,64.49,208.49a12,12,0,0,1-17-17L111,128,47.51,64.49a12,12,0,0,1,17-17L128,111l63.51-63.52a12,12,0,0,1,17,17L145,128Z\"></path></svg></button><p>Quick actions</p><h2>Where should the day move?</h2></section>",
+      "css": ".ds-dialog { background:#ffffff; color:#1d211c; border:1px solid rgba(30, 33, 28, 0.08); box-shadow:0 26px 70px rgba(14,16,13,0.22); border-radius:24px; padding:24px; } .ds-dialog p { margin:0; font-family:var(--font-geist-sans, '1FTV Coolvetica Condensed Rg', Geist, 'Helvetica Neue', sans-serif); font-size:0.875rem; font-weight:600; line-height:1.4; letter-spacing:0.04em; word-spacing:0.04em; text-transform:uppercase; color:#687067; } .ds-dialog h2 { margin:8px 0 0; font-family:var(--font-display, '1FTV Wolfers', 'Helvetica Neue', sans-serif); font-size:clamp(1.8rem, 3vw, 2.7rem); font-weight:400; line-height:1.04; letter-spacing:0.005em; word-spacing:normal; text-wrap:balance; } .ds-close { display:grid; place-items:center; float:right; width:44px; height:44px; margin-left:12px; border:0; border-radius:50%; background:#f0f1eb; color:#1d211c; cursor:pointer; } .ds-close:hover { filter:brightness(.96); } .ds-close:focus-visible { outline:3px solid #aa70ff; outline-offset:3px; } .ds-close:active { transform:scale(.98); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Bright Private Desk",
+    "overview": "Nook is a calm productivity space with a cheerful pulse. Warm paper neutrals make the interface comfortable for long sessions; botanical charcoal gives it focus; vivid chartreuse and lavender make the workspace memorable and alive. The result should feel friendly and tactile, never corporate or sterile.\n\nThe original visual composition is an intentional product asset. Large soft corners, pill controls, compact eyebrow labels, the timer grid and glow, and the full lavender Habits region belong together. Do not normalize them toward a generic flat or desaturated dashboard.",
+    "keyCharacteristics": [
+      "Warm paper shell with a strong charcoal navigation and timer anchor",
+      "One electric chartreuse accent repeated on decisive states",
+      "One generous lavender field for the habit ritual",
+      "A branded aperture reveal that opens into the private desk",
+      "A compact liquid-glass dock whose moving lens previews each destination",
+      "Direction-aware tab movement with a slower, weighted settle that preserves spatial orientation",
+      "Soft 26–30px containers and compact pill-shaped actions",
+      "Playful details held inside a quiet, highly usable layout",
+      "Anonymous, specific, privacy-forward product copy"
+    ],
+    "rules": [
+      {
+        "name": "The Quiet Legibility Rule",
+        "body": "Quiet text must remain text, not become transparency. Placeholders and inactive navigation labels use the semantic subtle-text role at full opacity in both themes.",
+        "section": "colors"
+      },
+      {
+        "name": "The Two-Color Spark Rule",
+        "body": "Lime is small, bright, and action-oriented; lavender is broad, soft, and atmospheric. Preserve that difference in dosage. The floating dock is the deliberate exception: its five destination colors behave as wayfinding light, not as five competing page themes.",
+        "section": "colors"
+      },
+      {
+        "name": "Five Rooms, Five Grammars",
+        "body": "Cards are components, not the page scaffold. Each destination must be recognizable from its spatial landmarks before its copy is read: Home is a station journey beside one directional beacon; Today is a vertical dayline with three priority stops; Habits is one lavender field of circular orbits; Focus is one continuous charcoal instrument chamber; and Notes is an open paper spread with a visible archive spine and a ruled template index. Shared controls keep their behavior, but the five views must not be normalized back into the same grid of rounded rectangles.",
+        "section": "layout"
+      },
+      {
+        "name": "The Home First-Viewport Rule",
+        "body": "At phone widths, compress the factual Day Arc to a two-by-two summary so the complete next quiet move and its action remain visible above the dock at the 390×844 reference viewport. Supporting Day Arc description may recede; its current states and labels may not. Each Day Arc stage keeps its directional arrow beside the stage label so the action reads as one unit at every breakpoint.",
+        "section": "layout"
+      }
+    ],
+    "dos": [
+      "Do preserve the original lime, lavender, soft geometry, timer texture, glow, pills, and card hierarchy.",
+      "Do keep anonymous greeting and honest empty/zero first-run data.",
+      "Do retain the stronger accessible secondary-text contrast.",
+      "Do verify light/dark, mobile, keyboard, and reduced-motion behavior.",
+      "Do test English and Vietnamese copy, date/number formatting, focus order, and translated action wrapping at desktop and phone widths.",
+      "Do keep Home as a concise launchpad rather than a duplicate dashboard.",
+      "Do preserve a distinct spatial landmark and layout grammar for every tab."
+    ],
+    "donts": [
+      "Don’t desaturate the accent into sage or reduce lavender to tiny chips.",
+      "Don’t square the cards and controls in pursuit of generic minimalism.",
+      "Don’t remove eyebrow rhythm, timer texture, or the single glow merely to satisfy a generic design rule.",
+      "Don’t fabricate activity, progress, endorsements, or personal identity.",
+      "Don’t add remote assets or dependencies merely for decoration.",
+      "Don’t force existing users through onboarding or use launch motion to imply remote loading, synchronization, or account setup.",
+      "Don’t place all five primary functions back into one scrolling page.",
+      "Don’t use the same rounded-card grid as the default composition for every destination."
+    ]
+  }
+}

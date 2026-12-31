@@ -19,7 +19,7 @@
     "dev": "vinext dev",
     "build": "vinext build",
     "start": "vinext start",
-    "test": "node --experimental-strip-types --test app/lib/nook-state.test.ts app/lib/display-mode.test.ts app/lib/nook-storage.test.mjs",
+    "test": "node --experimental-strip-types --test app/lib/nook-state.test.ts app/lib/display-mode.test.ts app/lib/nook-storage.test.mjs app/lib/nep-touch.test.ts app/lib/nep-wake.test.ts",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "typecheck": "tsc --noEmit",
     "verify:build": "node scripts/verify-build.mjs",

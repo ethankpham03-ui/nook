@@ -2,16 +2,15 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 
 const { default: worker } = await import('../dist/server/index.js');
-const response = await worker.fetch(
-  new Request('http://localhost/'),
-  {
-    ASSETS: {
-      fetch: async () => new Response('Not found', { status: 404 }),
-    },
-  },
-  { waitUntil() {} },
-);
+function requestApp(path) {
+  return worker.fetch(
+    new Request(new URL(path, 'http://localhost')),
+    { ASSETS: { fetch: async () => new Response('Not found', { status: 404 }) } },
+    { waitUntil() {} },
+  );
+}
 
+const response = await requestApp('/');
 assert.equal(response.status, 200, 'The production root route must render successfully.');
 const html = await response.text();
 const viewportTags = html.match(/<meta(?=[^>]*\bname="viewport")[^>]*>/gi) ?? [];
@@ -69,6 +68,21 @@ assert.equal(manifest.background_color, '#faf9f5', 'The launch surface must matc
 
 const client = new URL('../dist/client/', import.meta.url);
 const workerSource = await readFile(new URL('sw.js', client), 'utf8');
+// The launch screen must use a bundled icon directly, including on a cold offline start.
+const launchIcon = manifest.icons.find((icon) => icon.sizes === '192x192' && icon.purpose === 'any');
+assert.ok(launchIcon && html.includes(`<img src="${launchIcon.src}"`), 'Launch mark must use the install icon.');
+for (const { src, sizes } of manifest.icons) {
+  const { pathname } = new URL(src, 'http://localhost');
+  const png = await readFile(new URL(pathname.slice(1), client));
+  assert.equal(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`, sizes, `Wrong dimensions for ${pathname}`);
+  assert.ok(workerSource.includes(`'${pathname}'`), `Missing offline install icon ${pathname}`);
+}
+for (const path of ['/favicon.ico', '/icon.png', '/apple-icon.png']) {
+  const icon = await requestApp(path);
+  assert.equal(icon.status, 200, `Missing metadata route ${path}`);
+  assert.match(icon.headers.get('content-type') ?? '', /^image\//);
+  assert.ok(workerSource.includes(`'${path}'`), `Missing offline metadata icon ${path}`);
+}
 const buildConfig = workerSource.match(/^self\.nookBuild = (\{[^\n]+\});/);
 assert.ok(buildConfig, 'The production service worker needs its build-specific precache list.');
 const precached = new Set(JSON.parse(buildConfig[1]).assets);

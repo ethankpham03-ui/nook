@@ -17,6 +17,8 @@ const LANGUAGE_LOCALES: Record<Language, string> = {
 const englishCopy = {
   common: {
     productName: 'Nook',
+    nep: 'Play with Nép',
+    nepKeys: 'Enter to tap the cheek. Use the up arrow for the sprout, left or right to wave, and down for peekaboo.',
     tagline: 'Your day, quietly in focus.',
     local: 'Local',
     ownerPreview: 'Owner preview',
@@ -549,6 +551,8 @@ export type NookCopy = WidenCopy<typeof englishCopy>;
 const vietnameseCopy = {
   common: {
     productName: 'Nook',
+    nep: 'Chơi với Nép',
+    nepKeys: 'Nhấn Enter để chạm má. Dùng mũi tên lên để chạm lá, trái hoặc phải để vẫy tay, xuống để chơi ú òa.',
     tagline: 'Một ngày rõ việc, nhẹ đầu.',
     local: 'Trên thiết bị',
     ownerPreview: 'Bản xem trước',

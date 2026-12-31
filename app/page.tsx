@@ -1,8 +1,11 @@
 'use client';
 
 import { ArrowCounterClockwise } from '@phosphor-icons/react/ArrowCounterClockwise';
-import { Command as CommandIcon } from '@phosphor-icons/react/Command';
 import { ArrowsOut } from '@phosphor-icons/react/ArrowsOut';
+import { CalendarBlank } from '@phosphor-icons/react/CalendarBlank';
+import { Check } from '@phosphor-icons/react/Check';
+import { CheckSquareOffset } from '@phosphor-icons/react/CheckSquareOffset';
+import { GearSix } from '@phosphor-icons/react/GearSix';
 import { Pause } from '@phosphor-icons/react/Pause';
 import { Timer } from '@phosphor-icons/react/Timer';
 import { Sparkle } from '@phosphor-icons/react/Sparkle';
@@ -32,9 +35,11 @@ import {
 import { NOOK_LAUNCH_TIMING, NookLaunch } from './components/NookLaunch';
 import { NookOnboarding } from './components/NookOnboarding';
 import { FocusRoom, type FocusRoomOrigin } from './components/NookFocusRoom';
+import { NepMascot } from './components/NepMascot';
 import { syncNookAppChrome, syncStandaloneViewport } from './lib/display-mode';
 import { dismissFocusNotification, showFocusNotification } from './lib/focus-notifications';
 import { getNookCopy, NookI18nProvider, useNookI18n } from './lib/i18n';
+import { actionIcon, inlineIcon } from './lib/ui-icons';
 import { createNookStore, STORAGE_KEY } from './lib/nook-storage';
 import {
   DEFAULT_SNAPSHOT,
@@ -73,14 +78,20 @@ const TAB_META: ReadonlyArray<{ id: Tab; accent: string; wash: string }> = [
   { id: 'notes', accent: '#ffc6a3', wash: '#f7e3d6' },
 ];
 
-const QUICK_ACTION_IDS = ['morning', 'today', 'focus', 'close', 'backup'] as const;
+const QUICK_ACTIONS = [
+  { id: 'morning', icon: CalendarBlank },
+  { id: 'today', icon: CheckSquareOffset },
+  { id: 'focus', icon: Timer },
+  { id: 'close', icon: Check },
+  { id: 'backup', icon: GearSix },
+] as const;
 
 function formatTimer(totalSeconds: number) {
   const seconds = Math.max(0, Math.floor(totalSeconds));
   return `${Math.floor(seconds / 60).toString().padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}`;
 }
 
-type QuickActionId = (typeof QUICK_ACTION_IDS)[number];
+type QuickActionId = (typeof QUICK_ACTIONS)[number]['id'];
 
 type SaveStatus = 'loading' | 'saving' | 'saved' | 'error';
 type ActivationStep = 'idle' | 'morning' | 'anchor' | 'home';
@@ -213,7 +224,7 @@ function ModalFrame({ children, descriptionId, labelId, onClose }: ModalFramePro
           onClick={onClose}
           aria-label={copy.common.actions.closeDialog}
         >
-          <X size={20} weight="bold" aria-hidden="true" />
+          <X {...actionIcon} />
         </button>
         {children}
       </div>
@@ -234,7 +245,7 @@ export default function NookPage() {
   const [hydrated, setHydrated] = useState(false);
   const [standalone, setStandalone] = useState(false);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('loading');
-  const [toast, setToast] = useState('');
+  const [toast, setToast] = useState<{ message: string; focusSessionId?: string } | null>(null);
   const [undoState, setUndoState] = useState<UndoState | null>(null);
   const [morningPlanOpen, setMorningPlanOpen] = useState(false);
   const [closeDayOpen, setCloseDayOpen] = useState(false);
@@ -265,10 +276,15 @@ export default function NookPage() {
   const language = snapshot?.settings.language ?? 'en';
   const copy = getNookCopy(language);
 
-  const notify = useCallback((message: string, undo: UndoState | null = null) => {
-    setToast(message);
+  const notify = useCallback((message: string, undo: UndoState | null = null, focusSessionId?: string) => {
+    setToast({ message, focusSessionId });
     setUndoState(undo);
   }, []);
+
+  const notifyFocusComplete = useCallback((sessionId: string) => {
+    // Choose the surface at completion so closing the room cannot replay the celebration.
+    notify(copy.messages.focusComplete, null, focusRoom ? undefined : sessionId);
+  }, [copy.messages.focusComplete, focusRoom, notify]);
 
   function focusNotificationIntention(timer: NookSnapshot['focusTimer']) {
     return timer.intention.trim() || copy.focus.room.intentionFallback;
@@ -461,6 +477,15 @@ export default function NookPage() {
     return () => window.clearInterval(interval);
   }, [snapshot?.focusTimer.running]);
 
+  // A backgrounded tab can miss midnight while its clock is throttled.
+  useEffect(() => {
+    const refreshDay = () => {
+      if (!document.hidden && todayKey !== toDayKey()) setNowMs(Date.now());
+    };
+    document.addEventListener('visibilitychange', refreshDay);
+    return () => document.removeEventListener('visibilitychange', refreshDay);
+  }, [todayKey]);
+
   useEffect(() => {
     if (!hydrated || !nowMs) return;
     const nextDayKey = toDayKey(nowMs);
@@ -508,8 +533,8 @@ export default function NookPage() {
       };
     });
     announceCompletedFocus(deriveFocusCompletionTiming(snapshot.focusTimer).actualMinutes);
-    notify(copy.messages.focusComplete);
-  }, [announceCompletedFocus, copy.messages.focusComplete, displayedRemaining, notify, setSnapshot, snapshot?.focusTimer]);
+    notifyFocusComplete(sessionId);
+  }, [announceCompletedFocus, displayedRemaining, notifyFocusComplete, setSnapshot, snapshot?.focusTimer]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -526,7 +551,7 @@ export default function NookPage() {
   useEffect(() => {
     if (!toast) return;
     const timeout = window.setTimeout(() => {
-      setToast('');
+      setToast(null);
       setUndoState(null);
     }, undoState ? 8_000 : 4_800);
     return () => window.clearTimeout(timeout);
@@ -882,7 +907,7 @@ export default function NookPage() {
       };
     });
     announceCompletedFocus(timing.actualMinutes);
-    notify(copy.messages.focusComplete);
+    notifyFocusComplete(session.id);
   }
 
   function enterFocusRoom(source: HTMLElement | null) {
@@ -1067,7 +1092,7 @@ export default function NookPage() {
     setSnapshot((current) => undoState.replacement && JSON.stringify(undoState.replacement) !== JSON.stringify(current)
       ? current : undoState.restore(current));
     setUndoState(null);
-    setToast(undoState.label);
+    setToast({ message: undoState.label });
   }
 
   function runQuickAction(actionId: QuickActionId) {
@@ -1174,7 +1199,7 @@ export default function NookPage() {
                   {formatTimer(displayedRemaining)}
                 </span>
                 <button className="v2-button" type="button" aria-haspopup="dialog" onClick={(event) => enterFocusRoom(event.currentTarget.closest('aside'))}>
-                  <ArrowsOut size={18} weight="bold" aria-hidden="true" />
+                  <ArrowsOut {...actionIcon} />
                   {copy.focus.room.expand}
                 </button>
               </aside>
@@ -1274,6 +1299,7 @@ export default function NookPage() {
                 <>
                   <FocusView
                     dayKey={todayKey}
+                    dayClosed={Boolean(dailyRecord?.closedAt)}
                     timer={focusTimer}
                     sessions={snapshot.focusSessions}
                     onSetPreset={setFocusPreset}
@@ -1421,14 +1447,14 @@ export default function NookPage() {
             <h2 className="v2-dialog-title" id="quick-actions-title">{copy.dialogs.quickActions.title}</h2>
           </div>
           <div className="v2-command-list">
-            {QUICK_ACTION_IDS.map((actionId) => (
+            {QUICK_ACTIONS.map(({ id: actionId, icon: ActionIcon }) => (
               <button
                 key={actionId}
                 className="v2-command"
                 type="button"
                 onClick={() => runQuickAction(actionId)}
               >
-                <CommandIcon size={19} weight="bold" aria-hidden="true" />
+                <ActionIcon {...actionIcon} />
                 <span>{quickActionLabels[actionId]}</span>
               </button>
             ))}
@@ -1490,10 +1516,13 @@ export default function NookPage() {
 
       {toast && (
         <div className="v2-toast" role="status" aria-live="polite">
-          <span>{toast}</span>
+          {toast.focusSessionId && toast.focusSessionId === snapshot.focusSessions.at(-1)?.id && (
+            <NepMascot key={toast.focusSessionId} pose="celebrate" />
+          )}
+          <span>{toast.message}</span>
           {undoState && (!undoState.replacement || undoState.replacement === snapshot) && (
             <button type="button" onClick={undoLastAction}>
-              <ArrowCounterClockwise size={16} weight="bold" aria-hidden="true" />
+              <ArrowCounterClockwise {...actionIcon} />
               {copy.common.actions.undo}
             </button>
           )}
@@ -1501,7 +1530,7 @@ export default function NookPage() {
       )}
 
       <span className="v2-owner-preview-note" aria-hidden="true">
-        <Sparkle size={13} weight="bold" /> {copy.common.ownerPreview}
+        <Sparkle {...inlineIcon} /> {copy.common.ownerPreview}
       </span>
 
       {onboardingOpen && (

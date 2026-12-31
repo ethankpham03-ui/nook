@@ -1,5 +1,7 @@
 'use client';
 
+import { NOOK_ICON } from './brand';
+
 export type FocusNotificationResult = 'shown' | 'denied' | 'unavailable' | 'failed';
 
 type FocusNotificationContent = {
@@ -38,7 +40,7 @@ export async function showFocusNotification(
     await registration.showNotification(content.title, {
       body: content.body,
       data: { url: '/#focus' },
-      icon: '/icons/icon-192.png',
+      icon: NOOK_ICON,
       tag: FOCUS_NOTIFICATION_TAG,
     });
     return 'shown';
