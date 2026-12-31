@@ -1185,29 +1185,26 @@ textarea:focus-visible {
   color: white;
 }
 
-.v2-quiet-move__glow::after,
-.v2-focus-timer__glow::after {
-  position: absolute;
-  right: -90px;
-  bottom: -130px;
-  width: 280px;
-  height: 280px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--lime) 30%, transparent);
-  filter: blur(44px);
-  pointer-events: none;
-  content: '';
-}
-
 .v2-quiet-move > *, .v2-focus-timer > * { position: relative; z-index: 1; }
-/* Clip the glow without clipping Nép at the edge of either card. */
+/* Match the soft glow without a blur filter beneath Nép's animated canvas.
+   On iOS, repainting the canvas can leave a rectangular seam in the blur. */
 .v2-quiet-move > .v2-quiet-move__glow,
 .v2-focus-timer > .v2-focus-timer__glow {
   position: absolute;
   inset: 0;
   z-index: 0;
-  overflow: hidden;
   border-radius: inherit;
+  background: radial-gradient(
+    circle at right 50px bottom 10px,
+    color-mix(in srgb, var(--lime) 30%, transparent) 25px,
+    color-mix(in srgb, var(--lime) 29%, transparent) 60px,
+    color-mix(in srgb, var(--lime) 25%, transparent) 90px,
+    color-mix(in srgb, var(--lime) 21%, transparent) 110px,
+    color-mix(in srgb, var(--lime) 8.5%, transparent) 160px,
+    color-mix(in srgb, var(--lime) 4.5%, transparent) 180px,
+    color-mix(in srgb, var(--lime) 1.5%, transparent) 210px,
+    transparent 245px
+  );
   pointer-events: none;
 }
 
