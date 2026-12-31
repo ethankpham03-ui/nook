@@ -26,6 +26,7 @@ import type { Icon } from '@phosphor-icons/react';
 import type { FormEvent, ReactNode } from 'react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNookI18n } from '../lib/i18n';
+import { actionIcon, inlineIcon, sectionIcon } from '../lib/ui-icons';
 import type { Language, NookCopy } from '../lib/i18n';
 import { DialogFrame } from './NookChrome';
 import { NepMascot } from './NepMascot';
@@ -316,7 +317,7 @@ export function PremiumPreview({ children, className = '', description, title }:
     >
       <div className="v2-premium-preview__header">
         <span className="v2-premium-preview__badge">
-          <Sparkle size={15} weight="bold" aria-hidden="true" />
+          <Sparkle {...inlineIcon} />
           {copy.common.premiumPreview}
         </span>
         {title && <h2 className="v2-premium-preview__title">{title}</h2>}
@@ -501,7 +502,7 @@ export function HomeView({
         </div>
         <div className="v2-home-view__ritual-actions" aria-label={copy.home.dailyRituals}>
           <button type="button" className="v2-button v2-button--secondary" onClick={onOpenMorningPlan}>
-            <CalendarBlank size={18} weight="bold" aria-hidden="true" />
+            <CalendarBlank {...actionIcon} />
             {todayRecord?.openedAt ? copy.home.reviewMorningPlan : copy.home.morningPlan}
           </button>
           <button
@@ -510,7 +511,7 @@ export function HomeView({
             onClick={onCloseDay}
             disabled={Boolean(todayRecord?.closedAt)}
           >
-            <Check size={18} weight="bold" aria-hidden="true" />
+            <Check {...actionIcon} />
             {todayRecord?.closedAt ? copy.home.dayClosed : copy.home.closeDay}
           </button>
         </div>
@@ -545,12 +546,12 @@ export function HomeView({
                   onClick={stage.action}
                 >
                   <span className="v2-day-arc__marker" aria-hidden="true">
-                    {stage.complete ? <Check size={15} weight="bold" /> : <Circle size={12} weight="bold" />}
+                    {stage.complete ? <Check {...actionIcon} /> : <Circle {...inlineIcon} />}
                   </span>
                   <span className="v2-day-arc__step-copy">
                     <span className="v2-day-arc__step-title">
                       <strong>{stage.label}</strong>
-                      <ArrowRight className="v2-day-arc__step-arrow" size={15} weight="bold" aria-hidden="true" />
+                      <ArrowRight className="v2-day-arc__step-arrow" {...inlineIcon} />
                     </span>
                     <span>{stage.detail}</span>
                   </span>
@@ -570,7 +571,7 @@ export function HomeView({
           {homePose === 'edge' && <NepMascot pose="edge" wakeDay={dayKey} />}
           {homePose === 'sleep' && <NepMascot pose="sleep" asleep={closedOnEntry === todayRecord?.closedAt} />}
           <div className="v2-quiet-move__icon" aria-hidden={homePose !== 'float'}>
-            {homePose === 'float' ? <NepMascot pose="float" wakeDay={dayKey} /> : <ArrowRight size={22} weight="bold" />}
+            {homePose === 'float' ? <NepMascot pose="float" wakeDay={dayKey} /> : <ArrowRight {...sectionIcon} />}
           </div>
           <p className="v2-quiet-move__label">{copy.home.quietMove.label}</p>
           <h2 id="v2-quiet-move-title" className="v2-quiet-move__title">{quietMoveTitle}</h2>
@@ -587,7 +588,7 @@ export function HomeView({
             autoFocus={guideNextMove && Boolean(pendingAnchor)}
           >
             {quietMoveAction}
-            <ArrowRight size={17} weight="bold" aria-hidden="true" />
+            <ArrowRight {...actionIcon} />
           </button>
         </section>
       </div>
@@ -599,7 +600,7 @@ export function HomeView({
       >
         {daysStillNeeded > 0 ? (
           <div className="v2-weekly-compass__waiting" role="status">
-            <Compass size={25} weight="bold" aria-hidden="true" />
+            <Compass {...sectionIcon} />
             <div>
               <p className="v2-weekly-compass__waiting-title">
                 {copy.home.compass.revealAfter(daysStillNeeded)}
@@ -650,7 +651,7 @@ export function HomeView({
                   >
                     <span className="v2-weekly-compass__measure-label">{measure.label}</span>
                     <strong className="v2-weekly-compass__measure-value">{measure.value}</strong>
-                    <ArrowRight className="v2-weekly-compass__measure-arrow" size={15} weight="bold" aria-hidden="true" />
+                    <ArrowRight className="v2-weekly-compass__measure-arrow" {...inlineIcon} />
                   </button>
                 </li>
               ))}
@@ -733,7 +734,7 @@ export function TodayView({
 
       <section className="v2-capacity" aria-labelledby="v2-capacity-title">
         <div className="v2-capacity__copy">
-          <Gauge size={24} weight="bold" aria-hidden="true" />
+          <Gauge {...sectionIcon} />
           <div>
             <h2 id="v2-capacity-title" className="v2-capacity__title">{copy.today.capacity.title}</h2>
             <p className="v2-capacity__status" role="status">
@@ -771,7 +772,7 @@ export function TodayView({
       </section>
 
       <div className="v2-task-lanes">
-        {TASK_LANE_IDS.map((lane) => {
+        {TASK_LANE_IDS.map((lane, laneIndex) => {
           const laneCopy = taskLaneCopy(copy, lane);
           const laneTasks = todayTasks.filter((task) => task.lane === lane);
           const laneHistory = historySuggestions.filter((task) => task.lane === lane);
@@ -781,7 +782,12 @@ export function TodayView({
             <section key={lane} className="v2-task-lane" data-lane={lane} aria-labelledby={`v2-lane-${lane}`}>
               <div className="v2-task-lane__heading">
                 <div>
-                  <h2 id={`v2-lane-${lane}`}>{laneCopy.label}</h2>
+                  <div className="v2-task-lane__title-row">
+                    <span className="v2-task-lane__number" aria-hidden="true">
+                      {String(laneIndex + 1).padStart(2, '0')}
+                    </span>
+                    <h2 id={`v2-lane-${lane}`}>{laneCopy.label}</h2>
+                  </div>
                   <p>{laneCopy.description}</p>
                 </div>
                 <span className="v2-measure">{formatCount(unfinishedCount, terms.open)}</span>
@@ -802,8 +808,8 @@ export function TodayView({
                           aria-pressed={task.done}
                         >
                           {task.done
-                            ? <Check size={17} weight="bold" aria-hidden="true" />
-                            : <Circle size={17} weight="bold" aria-hidden="true" />}
+                            ? <Check {...actionIcon} />
+                            : <Circle {...actionIcon} />}
                         </button>
                         <div className="v2-task-row__body">
                           <p className="v2-task-row__title">{task.title}</p>
@@ -834,7 +840,7 @@ export function TodayView({
                             onClick={() => onFocusTask(task.id)}
                             aria-label={copy.today.taskA11y.focus(task.title)}
                           >
-                            <Play size={17} weight="bold" aria-hidden="true" />
+                            <Play {...actionIcon} />
                           </button>
                         )}
                         <button
@@ -843,7 +849,7 @@ export function TodayView({
                           onClick={() => onDeleteTask(task.id)}
                           aria-label={copy.today.taskA11y.delete(task.title)}
                         >
-                          <Trash size={17} weight="bold" aria-hidden="true" />
+                          <Trash {...actionIcon} />
                         </button>
                       </li>
                     ))}
@@ -885,7 +891,7 @@ export function TodayView({
                                 if (!task.alreadyPlaced) onRepeatTask(task.sourceTaskId);
                               }}
                             >
-                              <ArrowCounterClockwise size={17} weight="bold" aria-hidden="true" />
+                              <ArrowCounterClockwise {...actionIcon} />
                               <span className="v3-task-history__body">
                                 <strong>{task.title}</strong>
                                 <small>{historyMeta}</small>
@@ -917,7 +923,7 @@ export function TodayView({
           aria-haspopup="dialog"
           aria-expanded={captureOpen}
         >
-          <Plus size={18} weight="bold" aria-hidden="true" />
+          <Plus {...actionIcon} />
           {copy.today.capture.addTask}
         </button>
       </div>
@@ -1076,7 +1082,7 @@ export function HabitsView({
             <p className="v2-section-heading__description">{copy.habits.minimumDescription}</p>
           </div>
           <span className="v2-local-label">
-            <Leaf size={15} weight="bold" aria-hidden="true" /> {copy.common.local}
+            <Leaf {...inlineIcon} /> {copy.common.local}
           </span>
         </div>
 
@@ -1097,7 +1103,7 @@ export function HabitsView({
                       : copy.habits.checkToday(habit.label)}
                   >
                     <span className="v2-habit-row__mark" aria-hidden="true">
-                      {isChecked ? <Check size={18} weight="bold" /> : habit.mark}
+                      {isChecked ? <Check {...actionIcon} /> : habit.mark}
                     </span>
                     <span className="v2-habit-row__copy">
                       <strong>{habit.label}</strong>
@@ -1150,7 +1156,7 @@ export function HabitsView({
 
         <form className="v2-inline-add v2-inline-add--habit" onSubmit={submitHabit} aria-labelledby="v2-add-habit-title">
         <div className="v2-inline-add__heading">
-          <Plus size={20} weight="bold" aria-hidden="true" />
+          <Plus {...actionIcon} />
           <div>
             <h2 id="v2-add-habit-title">{copy.habits.add.title}</h2>
             <p>{copy.habits.add.description}</p>
@@ -1313,13 +1319,13 @@ export function FocusView({
               aria-haspopup={!timer.running ? 'dialog' : undefined}
             >
               {timer.running
-                ? <Pause size={18} weight="bold" aria-hidden="true" />
-                : <Play size={18} weight="bold" aria-hidden="true" />}
+                ? <Pause {...actionIcon} />
+                : <Play {...actionIcon} />}
               {timerActionLabel}
             </button>
             {timer.startedAt && (
               <button className="v2-button" type="button" onClick={onCompleteTimer}>
-                <CheckCircle size={18} weight="bold" aria-hidden="true" />
+                <CheckCircle {...actionIcon} />
                 {copy.focus.room.completeEarly}
               </button>
             )}
@@ -1329,7 +1335,7 @@ export function FocusView({
               onClick={onResetTimer}
               aria-label={copy.focus.timer.reset}
             >
-              <ArrowCounterClockwise size={19} weight="bold" aria-hidden="true" />
+              <ArrowCounterClockwise {...actionIcon} />
             </button>
           </div>
           <p className="v2-visually-hidden" role="status" aria-live="polite">
@@ -1363,7 +1369,7 @@ export function FocusView({
                 disabled={!distractionDraft.trim()}
                 aria-label={copy.focus.distractions.add}
               >
-                <Plus size={18} weight="bold" aria-hidden="true" />
+                <Plus {...actionIcon} />
               </button>
             </div>
           </form>
@@ -1379,7 +1385,7 @@ export function FocusView({
                       onClick={() => onRemoveDistraction(index)}
                       aria-label={copy.focus.distractions.remove(distraction)}
                     >
-                      <Trash size={15} weight="bold" aria-hidden="true" />
+                      <Trash {...actionIcon} />
                     </button>
                   )}
                 </li>
@@ -1445,7 +1451,7 @@ export function FocusView({
             </>
           ) : (
             <div className="v2-empty-state v2-empty-state--history">
-              <Timer size={24} weight="bold" aria-hidden="true" />
+              <Timer {...sectionIcon} />
               <p>{copy.focus.history.empty}</p>
             </div>
           )}
@@ -1530,7 +1536,7 @@ export function NotesView({ notes, onApplyTemplate, onChangeContent, onSelectDay
               <p>{copy.common.units.words(countWords(selectedContent))}</p>
             </div>
             <span className="v2-local-label">
-              <NotePencil size={15} weight="bold" aria-hidden="true" /> {copy.notes.localNote}
+              <NotePencil {...inlineIcon} /> {copy.notes.localNote}
             </span>
           </div>
           <label className="v2-visually-hidden" htmlFor={`${dateId}-editor`}>
@@ -1554,10 +1560,10 @@ export function NotesView({ notes, onApplyTemplate, onChangeContent, onSelectDay
               <h2 id="v2-note-archive-title" className="v2-section-heading__title">{copy.notes.archive.title}</h2>
               <p className="v2-section-heading__description">{copy.notes.archive.datedNotes(notes.length)}</p>
             </div>
-            <Archive size={21} weight="bold" aria-hidden="true" />
+            <Archive {...sectionIcon} />
           </div>
           <div className="v2-search-field">
-            <MagnifyingGlass size={17} weight="bold" aria-hidden="true" />
+            <MagnifyingGlass {...actionIcon} />
             <label className="v2-visually-hidden" htmlFor={searchId}>{copy.notes.archive.searchLabel}</label>
             <input
               id={searchId}
@@ -1617,13 +1623,13 @@ export function NotesView({ notes, onApplyTemplate, onChangeContent, onSelectDay
                 onClick={() => onApplyTemplate(selectedDayKey, template.id)}
               >
                 <span className="v2-note-template__icon" aria-hidden="true">
-                  <TemplateIcon size={20} weight="bold" />
+                  <TemplateIcon {...sectionIcon} />
                 </span>
                 <span className="v2-note-template__copy">
                   <strong>{template.label}</strong>
                   <span>{template.description}</span>
                 </span>
-                <ArrowRight className="v2-note-template__arrow" size={17} weight="bold" aria-hidden="true" />
+                <ArrowRight className="v2-note-template__arrow" {...inlineIcon} />
               </button>
             );
           })}

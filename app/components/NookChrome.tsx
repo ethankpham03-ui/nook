@@ -32,6 +32,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { NOOK_ICON } from '../lib/brand';
 import { useNookI18n } from '../lib/i18n';
+import { actionIcon, sectionIcon } from '../lib/ui-icons';
 import type { DailyRecord, Language, Tab } from '../lib/nook-state';
 
 export type RitualEnergy = NonNullable<DailyRecord['energy']>;
@@ -148,8 +149,8 @@ export function NookHeader({
           aria-pressed={isDark}
         >
           {isDark
-            ? <Sun size={20} weight="bold" aria-hidden="true" />
-            : <Moon size={20} weight="bold" aria-hidden="true" />}
+            ? <Sun {...actionIcon} />
+            : <Moon {...actionIcon} />}
         </button>
         <button
           id="nook-settings-trigger"
@@ -159,7 +160,7 @@ export function NookHeader({
           aria-label={copy.nav.openSettings}
           aria-haspopup="dialog"
         >
-          <GearSix size={20} weight="bold" aria-hidden="true" />
+          <GearSix {...actionIcon} />
         </button>
       </div>
     </header>
@@ -305,7 +306,7 @@ export function NookDock({ activeTab, onTabChange, focusRunning = false }: NookD
               data-tab={item.id}
             >
               <span className="v2-dock-icon" aria-hidden="true">
-                <TabIcon size={22} weight="bold" />
+                <TabIcon {...sectionIcon} />
               </span>
               <span className="v2-dock-label">{label}</span>
               {item.id === 'focus' && focusRunning ? (
@@ -433,7 +434,7 @@ export function DialogFrame({
           onClick={onClose}
           aria-label={closeLabel}
         >
-          <X size={20} weight="bold" aria-hidden="true" />
+          <X {...actionIcon} />
         </button>
         {children}
       </div>
@@ -473,7 +474,7 @@ function EnergyChoices({ name, legend, defaultValue }: EnergyChoicesProps) {
               />
               <span className="v2-energy-card">
                 <span className="v2-energy-icon" aria-hidden="true">
-                  <EnergyIcon size={22} weight="bold" />
+                  <EnergyIcon {...sectionIcon} />
                 </span>
                 <span className="v2-energy-label">{optionCopy.label}</span>
                 <span className="v2-energy-description">{optionCopy.description}</span>
@@ -536,7 +537,7 @@ export function MorningPlanDialog({
           defaultValue={initialEnergy(record)}
         />
 
-        <label className="v2-field" htmlFor={`${headingId}-capacity`}>
+        <label className="v2-field-group" htmlFor={`${headingId}-capacity`}>
           <span className="v2-field-label">{dialogCopy.focusTime}</span>
           <span className="v2-number-field">
             <input
@@ -611,7 +612,7 @@ export function CloseDayDialog({
       </div>
 
       <form className="v2-ritual-form" onSubmit={submitClosingReflection}>
-        <label className="v2-field" htmlFor={`${headingId}-reflection`}>
+        <label className="v2-field-group" htmlFor={`${headingId}-reflection`}>
           <span className="v2-field-label">{dialogCopy.reflection}</span>
           <textarea
             className="v2-textarea"
@@ -696,7 +697,7 @@ export function BackupDialog({
       <section className="v3-settings__section" aria-labelledby={languageHeadingId}>
         <div className="v3-settings__section-heading">
           <span className="v3-settings__section-icon" aria-hidden="true">
-            <GlobeHemisphereWest size={21} weight="bold" />
+            <GlobeHemisphereWest {...sectionIcon} />
           </span>
           <div className="v3-settings__section-copy">
             <h3 id={languageHeadingId}>{dialogCopy.languageTitle}</h3>
@@ -737,7 +738,7 @@ export function BackupDialog({
       <section className="v3-settings__replay" aria-labelledby={replayHeadingId}>
         <div className="v3-settings__section-heading">
           <span className="v3-settings__section-icon" aria-hidden="true">
-            <ArrowCounterClockwise size={21} weight="bold" />
+            <ArrowCounterClockwise {...sectionIcon} />
           </span>
           <div className="v3-settings__section-copy">
             <h3 id={replayHeadingId}>{dialogCopy.replayTitle}</h3>
@@ -761,14 +762,14 @@ export function BackupDialog({
         </div>
 
         <div className="v2-privacy-note">
-          <ShieldCheck size={22} weight="bold" aria-hidden="true" />
+          <ShieldCheck {...sectionIcon} />
           <p>{dialogCopy.privacyNote}</p>
         </div>
 
         <div className="v2-backup-actions">
           <button className="v2-backup-action" type="button" onClick={onExport}>
             <span className="v2-backup-action-icon" aria-hidden="true">
-              <DownloadSimple size={22} weight="bold" />
+              <DownloadSimple {...sectionIcon} />
             </span>
             <span className="v2-backup-action-copy">
               <strong>{dialogCopy.exportTitle}</strong>
@@ -778,7 +779,7 @@ export function BackupDialog({
 
           <label className="v2-backup-action" htmlFor={`${headingId}-import`}>
             <span className="v2-backup-action-icon" aria-hidden="true">
-              <UploadSimple size={22} weight="bold" />
+              <UploadSimple {...sectionIcon} />
             </span>
             <span className="v2-backup-action-copy">
               <strong>{dialogCopy.importTitle}</strong>
@@ -800,7 +801,7 @@ export function BackupDialog({
             <span>{dialogCopy.resetDescription}</span>
           </div>
           <button className="v2-button-danger" type="button" onClick={onReset}>
-            <Trash size={18} weight="bold" aria-hidden="true" />
+            <Trash {...actionIcon} />
             {dialogCopy.resetAction}
           </button>
         </div>

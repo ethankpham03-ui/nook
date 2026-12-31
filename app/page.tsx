@@ -1,8 +1,11 @@
 'use client';
 
 import { ArrowCounterClockwise } from '@phosphor-icons/react/ArrowCounterClockwise';
-import { Command as CommandIcon } from '@phosphor-icons/react/Command';
 import { ArrowsOut } from '@phosphor-icons/react/ArrowsOut';
+import { CalendarBlank } from '@phosphor-icons/react/CalendarBlank';
+import { Check } from '@phosphor-icons/react/Check';
+import { CheckSquareOffset } from '@phosphor-icons/react/CheckSquareOffset';
+import { GearSix } from '@phosphor-icons/react/GearSix';
 import { Pause } from '@phosphor-icons/react/Pause';
 import { Timer } from '@phosphor-icons/react/Timer';
 import { Sparkle } from '@phosphor-icons/react/Sparkle';
@@ -36,6 +39,7 @@ import { NepMascot } from './components/NepMascot';
 import { syncNookAppChrome, syncStandaloneViewport } from './lib/display-mode';
 import { dismissFocusNotification, showFocusNotification } from './lib/focus-notifications';
 import { getNookCopy, NookI18nProvider, useNookI18n } from './lib/i18n';
+import { actionIcon, inlineIcon } from './lib/ui-icons';
 import { createNookStore, STORAGE_KEY } from './lib/nook-storage';
 import {
   DEFAULT_SNAPSHOT,
@@ -74,14 +78,20 @@ const TAB_META: ReadonlyArray<{ id: Tab; accent: string; wash: string }> = [
   { id: 'notes', accent: '#ffc6a3', wash: '#f7e3d6' },
 ];
 
-const QUICK_ACTION_IDS = ['morning', 'today', 'focus', 'close', 'backup'] as const;
+const QUICK_ACTIONS = [
+  { id: 'morning', icon: CalendarBlank },
+  { id: 'today', icon: CheckSquareOffset },
+  { id: 'focus', icon: Timer },
+  { id: 'close', icon: Check },
+  { id: 'backup', icon: GearSix },
+] as const;
 
 function formatTimer(totalSeconds: number) {
   const seconds = Math.max(0, Math.floor(totalSeconds));
   return `${Math.floor(seconds / 60).toString().padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}`;
 }
 
-type QuickActionId = (typeof QUICK_ACTION_IDS)[number];
+type QuickActionId = (typeof QUICK_ACTIONS)[number]['id'];
 
 type SaveStatus = 'loading' | 'saving' | 'saved' | 'error';
 type ActivationStep = 'idle' | 'morning' | 'anchor' | 'home';
@@ -214,7 +224,7 @@ function ModalFrame({ children, descriptionId, labelId, onClose }: ModalFramePro
           onClick={onClose}
           aria-label={copy.common.actions.closeDialog}
         >
-          <X size={20} weight="bold" aria-hidden="true" />
+          <X {...actionIcon} />
         </button>
         {children}
       </div>
@@ -1189,7 +1199,7 @@ export default function NookPage() {
                   {formatTimer(displayedRemaining)}
                 </span>
                 <button className="v2-button" type="button" aria-haspopup="dialog" onClick={(event) => enterFocusRoom(event.currentTarget.closest('aside'))}>
-                  <ArrowsOut size={18} weight="bold" aria-hidden="true" />
+                  <ArrowsOut {...actionIcon} />
                   {copy.focus.room.expand}
                 </button>
               </aside>
@@ -1437,14 +1447,14 @@ export default function NookPage() {
             <h2 className="v2-dialog-title" id="quick-actions-title">{copy.dialogs.quickActions.title}</h2>
           </div>
           <div className="v2-command-list">
-            {QUICK_ACTION_IDS.map((actionId) => (
+            {QUICK_ACTIONS.map(({ id: actionId, icon: ActionIcon }) => (
               <button
                 key={actionId}
                 className="v2-command"
                 type="button"
                 onClick={() => runQuickAction(actionId)}
               >
-                <CommandIcon size={19} weight="bold" aria-hidden="true" />
+                <ActionIcon {...actionIcon} />
                 <span>{quickActionLabels[actionId]}</span>
               </button>
             ))}
@@ -1512,7 +1522,7 @@ export default function NookPage() {
           <span>{toast.message}</span>
           {undoState && (!undoState.replacement || undoState.replacement === snapshot) && (
             <button type="button" onClick={undoLastAction}>
-              <ArrowCounterClockwise size={16} weight="bold" aria-hidden="true" />
+              <ArrowCounterClockwise {...actionIcon} />
               {copy.common.actions.undo}
             </button>
           )}
@@ -1520,7 +1530,7 @@ export default function NookPage() {
       )}
 
       <span className="v2-owner-preview-note" aria-hidden="true">
-        <Sparkle size={13} weight="bold" /> {copy.common.ownerPreview}
+        <Sparkle {...inlineIcon} /> {copy.common.ownerPreview}
       </span>
 
       {onboardingOpen && (

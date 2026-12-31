@@ -3,12 +3,14 @@
 import { ArrowLeft } from '@phosphor-icons/react/ArrowLeft';
 import { ArrowRight } from '@phosphor-icons/react/ArrowRight';
 import { CheckCircle } from '@phosphor-icons/react/CheckCircle';
+import { Circle } from '@phosphor-icons/react/Circle';
 import { ShieldCheck } from '@phosphor-icons/react/ShieldCheck';
 import { SunHorizon } from '@phosphor-icons/react/SunHorizon';
 import { Target } from '@phosphor-icons/react/Target';
 import { X } from '@phosphor-icons/react/X';
 import { useEffect, useId, useRef, useState } from 'react';
 import { getNookCopy } from '../lib/i18n';
+import { actionIcon, sectionIcon } from '../lib/ui-icons';
 import type { NookCopy } from '../lib/i18n';
 import type { Language } from '../lib/nook-state';
 import { NepMascot } from './NepMascot';
@@ -40,12 +42,12 @@ function StepVisual({ copy, step, greeted }: { copy: NookCopy['onboarding']; ste
             <li className="v3-onboarding__journey-item" key={item.label}>
               <span className="v3-onboarding__journey-icon" aria-hidden="true">
                 {index === 0
-                  ? <Target size={22} weight="bold" />
+                  ? <Target {...sectionIcon} />
                   : index === 1
-                    ? <SunHorizon size={22} weight="bold" />
+                    ? <SunHorizon {...sectionIcon} />
                     : index === 2
-                      ? <ShieldCheck size={22} weight="bold" />
-                      : <CheckCircle size={22} weight="bold" />}
+                      ? <ShieldCheck {...sectionIcon} />
+                      : <CheckCircle {...sectionIcon} />}
               </span>
               <strong>{item.label}</strong>
               <span>{item.detail}</span>
@@ -212,7 +214,7 @@ export function NookOnboarding({
             onClick={() => onComplete({ openMorningPlan: false })}
           >
             <span>{copy.skip}</span>
-            <X size={17} weight="bold" aria-hidden="true" />
+            <X {...actionIcon} />
           </button>
         </div>
 
@@ -251,7 +253,7 @@ export function NookOnboarding({
                     >
                       <span className="v3-onboarding__language-code">{option.toUpperCase()}</span>
                       <strong>{copy.languageNames[option]}</strong>
-                      <CheckCircle size={20} weight={language === option ? 'fill' : 'regular'} aria-hidden="true" />
+                      {language === option ? <CheckCircle {...actionIcon} /> : <Circle {...actionIcon} />}
                     </button>
                   ))}
                 </div>
@@ -268,7 +270,7 @@ export function NookOnboarding({
               </dl>
             )}
             <p className="v3-onboarding__note" id={noteId}>
-              <ShieldCheck size={19} weight="bold" aria-hidden="true" />
+              <ShieldCheck {...actionIcon} />
               <span>{content.note}</span>
             </p>
           </div>
@@ -281,7 +283,7 @@ export function NookOnboarding({
               type="button"
               onClick={() => setStep((current) => Math.max(0, current - 1))}
             >
-              <ArrowLeft size={18} weight="bold" aria-hidden="true" />
+              <ArrowLeft {...actionIcon} />
               {copy.back}
             </button>
           ) : <span className="v3-onboarding__action-spacer" aria-hidden="true" />}
@@ -296,7 +298,7 @@ export function NookOnboarding({
               }}
             >
               {copy.next}
-              <ArrowRight size={18} weight="bold" aria-hidden="true" />
+              <ArrowRight {...actionIcon} />
             </button>
           ) : (
             <button
@@ -305,7 +307,7 @@ export function NookOnboarding({
               onClick={() => onComplete({ openMorningPlan: true })}
             >
               {copy.finish}
-              <ArrowRight size={18} weight="bold" aria-hidden="true" />
+              <ArrowRight {...actionIcon} />
             </button>
           )}
         </div>
