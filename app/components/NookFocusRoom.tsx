@@ -7,7 +7,7 @@ import { NotePencil } from '@phosphor-icons/react/NotePencil';
 import { Pause } from '@phosphor-icons/react/Pause';
 import { Play } from '@phosphor-icons/react/Play';
 import { Timer } from '@phosphor-icons/react/Timer';
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useNookI18n } from '../lib/i18n';
 import { actionIcon } from '../lib/ui-icons';
@@ -33,6 +33,9 @@ type FocusRoomProps = {
   origin: FocusRoomOrigin | null;
   timer: FocusTimer;
   completedSession: FocusSession | null;
+  captureReview: ReactNode;
+  notificationHint?: string;
+  saveError?: string;
   onAddDistraction: (distraction: string) => void;
   onClose: () => void;
   onCompleteTimer: () => void;
@@ -49,13 +52,16 @@ export function FocusRoom({
   origin,
   timer,
   completedSession,
+  captureReview,
+  notificationHint,
+  saveError,
   onAddDistraction,
   onClose,
   onCompleteTimer,
   onToggleTimer,
   onResetTimer,
 }: FocusRoomProps) {
-  const { copy, formatMinutes } = useNookI18n();
+  const { copy, formatMinutes, formatSessionMinutes } = useNookI18n();
   const titleId = useId();
   const descriptionId = useId();
   const quickCaptureId = useId();
@@ -73,6 +79,7 @@ export function FocusRoom({
   const closePresentationRef = useRef<(() => void) | null>(null);
   const closingRef = useRef(false);
   const restoreFocusFrameRef = useRef<number | null>(null);
+  const [captureAdded, setCaptureAdded] = useState(false);
   const [quickCaptureOpen, setQuickCaptureOpen] = useState(false);
   const [quickCaptureDraft, setQuickCaptureDraft] = useState('');
 
@@ -290,11 +297,14 @@ export function FocusRoom({
   const plannedMinutes = completedSession?.plannedMinutes ?? timer.presetMinutes;
   const displayedMinutes = completedSession?.actualMinutes ?? plannedMinutes;
 
+  const captureFull = timer.distractions.length >= NOOK_INPUT_LIMITS.distractions;
+
   function submitQuickCapture(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const distraction = quickCaptureDraft.trim();
-    if (!distraction) return;
+    if (!distraction || captureFull) return;
     onAddDistraction(distraction);
+    setCaptureAdded(true);
     setQuickCaptureDraft('');
     setQuickCaptureOpen(false);
   }
@@ -326,7 +336,8 @@ export function FocusRoom({
           <StatusIcon size={30} weight="bold" aria-hidden="true" />
           <div className="v3-focus-room__banner-copy">
             <h1>{statusTitle}</h1>
-            <p id={descriptionId}>{statusDescription}</p>
+            <p id={descriptionId} role={saveError ? 'alert' : undefined}>{saveError || statusDescription}</p>
+            {notificationHint && !completedSession && <p className="nook-alert-hint">{notificationHint}</p>}
           </div>
         </section>
 
@@ -336,10 +347,19 @@ export function FocusRoom({
             <p className="v3-focus-room__intention">{intention}</p>
           </section>
 
-          <div className="v3-focus-room__timer-block">
-            <p className="v3-focus-room__remaining">{roomCopy.remaining}</p>
-            <p ref={digitsRef} className="v3-focus-room__digits" role="timer" aria-live="off" aria-label={copy.focus.timer.remaining(digits)}>{digits}</p>
-            <p className="v3-focus-room__duration">{formatMinutes(displayedMinutes)}</p>
+          <div className="v3-focus-room__timer-block" data-recorded={Boolean(completedSession)}>
+            <p className="v3-focus-room__remaining">{completedSession ? copy.focus.recorded : roomCopy.remaining}</p>
+            <p ref={digitsRef} className="v3-focus-room__digits" role={completedSession ? undefined : 'timer'}
+              aria-live="off" aria-label={completedSession ? undefined : copy.focus.timer.remaining(digits)}>
+              {completedSession ? formatSessionMinutes(displayedMinutes) : digits}
+            </p>
+            {completedSession?.sessionNote && (
+              <details className="nook-session-read" open>
+                <summary>{copy.focus.sessionNote.title}</summary>
+                <p>{completedSession.sessionNote}</p>
+              </details>
+            )}
+            {!completedSession && <p className="v3-focus-room__duration">{formatMinutes(displayedMinutes)}</p>}
           </div>
 
           <div ref={actionsRef} className="v3-focus-room__actions">
@@ -355,19 +375,23 @@ export function FocusRoom({
             </button>
             {!completedSession && (
               <>
-                <button className="v2-button v3-focus-room__complete" type="button" onClick={onCompleteTimer}>
-                  <CheckCircle {...actionIcon} />
-                  {roomCopy.completeEarly}
-                </button>
                 <button
                   className="v2-button v3-focus-room__quick-button"
                   type="button"
                   aria-expanded={quickCaptureOpen}
                   aria-controls={quickCaptureId}
-                  onClick={() => setQuickCaptureOpen((open) => !open)}
+                  onClick={() => {
+                    setCaptureAdded(false);
+                    setQuickCaptureOpen((open) => !open);
+                  }}
                 >
                   <NotePencil {...actionIcon} />
-                  {roomCopy.quickCapture}
+                  {roomCopy.quickCapture} · {timer.distractions.length}
+                </button>
+                <span className="nook-session-divider" aria-hidden="true" />
+                <button className="v2-button v3-focus-room__complete" type="button" onClick={onCompleteTimer}>
+                  <CheckCircle {...actionIcon} />
+                  {roomCopy.completeEarly}
                 </button>
                 <button className="v2-button v3-focus-room__reset" type="button" onClick={() => {
                   if (closingRef.current) return;
@@ -381,6 +405,7 @@ export function FocusRoom({
             )}
           </div>
 
+          {captureAdded && !completedSession && <p className="nook-captured" role="status">{copy.focus.added}</p>}
           {quickCaptureOpen && !completedSession && (
             <form id={quickCaptureId} className="v3-focus-room__quick-capture" onSubmit={submitQuickCapture}>
               <label htmlFor={`${quickCaptureId}-input`}>{copy.focus.distractions.label}</label>
@@ -394,12 +419,17 @@ export function FocusRoom({
                   placeholder={copy.focus.distractions.placeholder}
                   autoComplete="off"
                 />
-                <button type="submit" disabled={!quickCaptureDraft.trim()}>{copy.focus.distractions.add}</button>
+                <button type="submit" disabled={captureFull || !quickCaptureDraft.trim()}>{copy.focus.distractions.add}</button>
               </div>
+              {captureFull && <p role="status">{copy.focus.captures.limit}</p>}
             </form>
           )}
         </div>
-        <p className="v3-focus-room__hint">{roomCopy.minimizeHint}</p>
+        {completedSession ? captureReview : (
+          <div className="v3-focus-room__hint">
+            {roomCopy.minimizeHint} {copy.focus.resetHint}
+          </div>
+        )}
       </div>
     </dialog>
   );

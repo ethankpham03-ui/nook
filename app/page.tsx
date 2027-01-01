@@ -8,6 +8,7 @@ import { CheckSquareOffset } from '@phosphor-icons/react/CheckSquareOffset';
 import { GearSix } from '@phosphor-icons/react/GearSix';
 import { Pause } from '@phosphor-icons/react/Pause';
 import { Timer } from '@phosphor-icons/react/Timer';
+import { Plus } from '@phosphor-icons/react/Plus';
 import { Sparkle } from '@phosphor-icons/react/Sparkle';
 import { X } from '@phosphor-icons/react/X';
 import type { CSSProperties, ReactNode } from 'react';
@@ -23,7 +24,9 @@ import {
 } from './components/NookChrome';
 import {
   FocusView,
+  focusProfiles,
   HabitsView,
+  RoutineDesigner,
   HomeView,
   NotesView,
   PremiumPreview,
@@ -35,9 +38,10 @@ import {
 import { NOOK_LAUNCH_TIMING, NookLaunch } from './components/NookLaunch';
 import { NookOnboarding } from './components/NookOnboarding';
 import { FocusRoom, type FocusRoomOrigin } from './components/NookFocusRoom';
+import { FocusCaptures } from './components/FocusCaptures';
 import { NepMascot } from './components/NepMascot';
 import { syncNookAppChrome, syncStandaloneViewport } from './lib/display-mode';
-import { dismissFocusNotification, showFocusNotification } from './lib/focus-notifications';
+import { dismissFocusNotification, showFocusNotification, type FocusNotificationResult } from './lib/focus-notifications';
 import { getNookCopy, NookI18nProvider, useNookI18n } from './lib/i18n';
 import { actionIcon, inlineIcon } from './lib/ui-icons';
 import { createNookStore, STORAGE_KEY } from './lib/nook-storage';
@@ -45,6 +49,10 @@ import {
   DEFAULT_SNAPSHOT,
   NOOK_INPUT_LIMITS,
   addDays,
+  appendNoteTemplate,
+  meaningfulMarkdown,
+  planOverflow,
+  completeFocusSession,
   createDailyRecord,
   createFocusTimer,
   deriveEarlyFocusCompletionTiming,
@@ -54,12 +62,12 @@ import {
   parseBackup,
   remainingFocusSeconds,
   repeatTaskFromHistory,
+  reviewFocusCapture,
   serializeBackup,
   toDayKey,
   toggleTaskCompletion,
   type DailyRecord,
   type EnergyLevel,
-  type FocusSession,
   type Habit,
   type Language,
   type NookSnapshot,
@@ -79,11 +87,12 @@ const TAB_META: ReadonlyArray<{ id: Tab; accent: string; wash: string }> = [
 ];
 
 const QUICK_ACTIONS = [
-  { id: 'morning', icon: CalendarBlank },
-  { id: 'today', icon: CheckSquareOffset },
-  { id: 'focus', icon: Timer },
-  { id: 'close', icon: Check },
-  { id: 'backup', icon: GearSix },
+  { id: 'morning', icon: CalendarBlank, group: 'plan' },
+  { id: 'today', icon: CheckSquareOffset, group: null },
+  { id: 'add', icon: Plus, group: null },
+  { id: 'focus', icon: Timer, group: 'work' },
+  { id: 'close', icon: Check, group: 'end' },
+  { id: 'backup', icon: GearSix, group: 'data' },
 ] as const;
 
 function formatTimer(totalSeconds: number) {
@@ -164,6 +173,29 @@ function ensureCurrentDay(snapshot: NookSnapshot, dayKey: string, nowIso: string
   return next;
 }
 
+function BackupComparison({ current, incoming }: { current: NookSnapshot; incoming: NookSnapshot }) {
+  const { copy, formatNumber } = useNookI18n();
+  const labels = copy.dialogs.backup;
+  function counts(snapshot: NookSnapshot) {
+    return [snapshot.tasks.length, snapshot.habits.length, snapshot.focusSessions.length,
+      snapshot.notes.filter((note) => meaningfulMarkdown(note.content)).length];
+  }
+  const before = counts(current);
+  const after = counts(incoming);
+  return (
+    <table className="nook-comparison">
+      <thead><tr><td /><th scope="col">{labels.current}</th><th scope="col">{labels.incoming}</th></tr></thead>
+      <tbody>
+        {[labels.tasks, labels.habits, labels.sessions, labels.pages].map((label, index) => (
+          <tr key={label}>
+            <th scope="row">{label}</th><td>{formatNumber(before[index])}</td><td>{formatNumber(after[index])}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 function ModalFrame({ children, descriptionId, labelId, onClose }: ModalFrameProps) {
   const { copy } = useNookI18n();
   const frameRef = useRef<HTMLDivElement>(null);
@@ -176,7 +208,9 @@ function ModalFrame({ children, descriptionId, labelId, onClose }: ModalFramePro
 
   useEffect(() => {
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const focusFrame = window.requestAnimationFrame(() => closeRef.current?.focus());
+    const focusFrame = window.requestAnimationFrame(() => {
+      (frameRef.current?.querySelector<HTMLElement>('[data-safe]') ?? closeRef.current)?.focus();
+    });
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -245,8 +279,14 @@ export default function NookPage() {
   const [hydrated, setHydrated] = useState(false);
   const [standalone, setStandalone] = useState(false);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('loading');
-  const [toast, setToast] = useState<{ message: string; focusSessionId?: string } | null>(null);
-  const [undoState, setUndoState] = useState<UndoState | null>(null);
+  const [readBlocked, setReadBlocked] = useState(false);
+  const [switchTaskId, setSwitchTaskId] = useState<string | null>(null);
+  const switchTask = snapshot?.tasks.find((task) => task.id === switchTaskId);
+  const [toast, setToast] = useState<{ message: string; focusSessionId?: string; undo?: UndoState | null } | null>(null);
+  const undoState = toast?.undo;
+  const [holdUndo, setHoldUndo] = useState(false);
+  const [taskDialogRequested, setTaskDialogRequested] = useState(false);
+  const [lastSessionId, setLastSessionId] = useState<string | null>(null);
   const [morningPlanOpen, setMorningPlanOpen] = useState(false);
   const [closeDayOpen, setCloseDayOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
@@ -256,39 +296,34 @@ export default function NookPage() {
     sessionCount: number;
   } | null>(null);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
-  const [pendingImport, setPendingImport] = useState<NookSnapshot | null>(null);
+  const [pendingImport, setPendingImport] = useState<{ snapshot: NookSnapshot; fileName: string } | null>(null);
   const [activationStep, setActivationStep] = useState<ActivationStep>('idle');
   const [tabDirection, setTabDirection] = useState<'backward' | 'forward' | 'neutral'>('neutral');
   const [launchPhase, setLaunchPhase] = useState<'active' | 'leaving'>('active');
   const [launchVisible, setLaunchVisible] = useState(true);
   const launchStartedAtRef = useRef<number | null>(null);
+  const [replayingGuide, setReplayingGuide] = useState(false);
   const onboardingOpen = Boolean(
-    hydrated && snapshot && !snapshot.settings.onboardingCompleted && !launchVisible,
+    hydrated && snapshot && (!snapshot.settings.onboardingCompleted || replayingGuide) && !launchVisible,
   );
   const dialogOpen = morningPlanOpen || closeDayOpen || backupOpen || quickOpen
-    || resetConfirmOpen || pendingImport !== null || onboardingOpen;
+    || resetConfirmOpen || pendingImport !== null || onboardingOpen || Boolean(switchTask);
   const backgroundBlocked = dialogOpen || launchVisible || focusRoom !== null;
   const scrollRef = useRef<HTMLElement>(null);
   const completedTimerRef = useRef<string | null>(null);
   const focusCompletionInFlightRef = useRef(false);
-  const notificationIssueShownRef = useRef(false);
-  const storageErrorShownRef = useRef(false);
+  const [notificationState, setNotificationState] = useState<FocusNotificationResult | null>(null);
   const language = snapshot?.settings.language ?? 'en';
   const copy = getNookCopy(language);
 
   const notify = useCallback((message: string, undo: UndoState | null = null, focusSessionId?: string) => {
-    setToast({ message, focusSessionId });
-    setUndoState(undo);
+    setToast((current) => current?.undo && !undo ? current : { message, focusSessionId, undo });
   }, []);
 
   const notifyFocusComplete = useCallback((sessionId: string) => {
-    // Choose the surface at completion so closing the room cannot replay the celebration.
-    notify(copy.messages.focusComplete, null, focusRoom ? undefined : sessionId);
-  }, [copy.messages.focusComplete, focusRoom, notify]);
-
-  function focusNotificationIntention(timer: NookSnapshot['focusTimer']) {
-    return timer.intention.trim() || copy.focus.room.intentionFallback;
-  }
+    setLastSessionId(sessionId);
+    if (!focusRoom && activeTab !== 'focus') notify(copy.messages.focusComplete, null, sessionId);
+  }, [activeTab, copy.messages.focusComplete, focusRoom, notify]);
 
   function announceRunningFocus(timer: NookSnapshot['focusTimer'], now: Date) {
     const endTime = new Intl.DateTimeFormat(language === 'vi' ? 'vi-VN' : 'en-US', {
@@ -297,18 +332,16 @@ export default function NookPage() {
     }).format(new Date(now.getTime() + Math.max(0, timer.remainingSeconds) * 1_000));
     void showFocusNotification({
       title: copy.focus.notifications.runningTitle,
-      body: copy.focus.notifications.runningBody(focusNotificationIntention(timer), endTime),
+      body: `${copy.focus.until} ${endTime}`,
     }, { requestPermission: true }).then((result) => {
-      if (result === 'shown' || notificationIssueShownRef.current) return;
-      notificationIssueShownRef.current = true;
-      notify(copy.messages.focusNotificationUnavailable);
+      setNotificationState(result);
     });
   }
 
-  function announcePausedFocus(timer: NookSnapshot['focusTimer']) {
+  function announcePausedFocus() {
     void showFocusNotification({
       title: copy.focus.notifications.pausedTitle,
-      body: copy.focus.notifications.pausedBody(focusNotificationIntention(timer)),
+      body: copy.focus.privatePause,
     });
   }
 
@@ -325,7 +358,7 @@ export default function NookPage() {
     });
   }, [copy.common.units.minuteShort, copy.focus.notifications, language]);
 
-  const activateTab = useCallback((tab: Tab) => {
+  const activateTab = useCallback((tab: Tab, targetId?: string) => {
     setActiveTab((current) => {
       const currentIndex = TAB_META.findIndex((item) => item.id === current);
       const nextIndex = TAB_META.findIndex((item) => item.id === tab);
@@ -334,7 +367,15 @@ export default function NookPage() {
     });
     if (window.location.hash !== `#${tab}`) window.history.pushState(null, '', `#${tab}`);
     const scrollBehavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
-    window.requestAnimationFrame(() => scrollRef.current?.scrollTo({ top: 0, behavior: scrollBehavior }));
+    window.requestAnimationFrame(() => {
+      const target = targetId && document.getElementById(targetId);
+      if (target) {
+        target.focus({ preventScroll: true });
+        target.scrollIntoView({ block: 'start', behavior: scrollBehavior });
+      } else {
+        scrollRef.current?.scrollTo({ top: 0, behavior: scrollBehavior });
+      }
+    });
   }, []);
 
   useEffect(() => {
@@ -378,20 +419,17 @@ export default function NookPage() {
       }
       next = ensureCurrentDay(next, dayKey, nowIso);
       showSnapshot(next);
+      setReadBlocked(readError);
+      setSaveStatus(readError ? 'error' : 'saved');
       const store = createNookStore(next, currentRaw, readError, showSnapshot, (status) => {
-        setSaveStatus(status);
-        if (status === 'error' && !storageErrorShownRef.current) {
-          notify(getNookCopy(document.documentElement.lang === 'vi' ? 'vi' : 'en').messages.saveError);
-        }
-        if (status !== 'saving') storageErrorShownRef.current = status === 'error';
+        // Keep the recovery action visible while a failed save is being retried.
+        setSaveStatus((previous) => previous === 'error' && status === 'saving' ? previous : status);
       });
       storeRef.current = store;
       store.update((current) => ensureCurrentDay(current, dayKey, nowIso));
       setTodayKey(dayKey);
       setSelectedNoteDay(dayKey);
       setNowMs(now.getTime());
-      setSaveStatus(readError ? 'error' : 'saved');
-      if (readError) notify(getNookCopy(next.settings.language).messages.readError);
 
       setStandalone(syncStandaloneViewport());
 
@@ -399,6 +437,8 @@ export default function NookPage() {
       if (TAB_META.some((tab) => tab.id === hash)) setActiveTab(hash);
       else window.history.replaceState(null, '', '#home');
 
+      // A returning workspace is interactive as soon as local data and the route are ready.
+      if (next.settings.onboardingCompleted) setLaunchVisible(false);
       setHydrated(true);
     }, 0);
     if (process.env.NODE_ENV === 'production' && 'serviceWorker' in navigator) {
@@ -413,7 +453,7 @@ export default function NookPage() {
       storeRef.current?.dispose();
       storeRef.current = null;
     };
-  }, [notify]);
+  }, []);
 
   useEffect(() => {
     if (!hydrated || !launchVisible) return;
@@ -511,26 +551,7 @@ export default function NookPage() {
     const sessionId = uid('focus');
     setSnapshot((current) => {
       if (!current?.focusTimer.running || remainingFocusSeconds(current.focusTimer, observedAt) > 0) return current;
-      const timer = current.focusTimer;
-      const timing = deriveFocusCompletionTiming(timer);
-      const session: FocusSession = {
-        id: sessionId,
-        taskId: timer.taskId,
-        dayKey: timing.dayKey,
-        status: 'completed',
-        plannedMinutes: timer.presetMinutes,
-        actualMinutes: timing.actualMinutes,
-        intention: timer.intention.trim(),
-        distractions: timer.distractions.length,
-        sessionNote: timer.sessionNote.trim(),
-        startedAt: timing.startedAt,
-        endedAt: timing.endedAt,
-      };
-      return {
-        ...current,
-        focusSessions: [...current.focusSessions, session],
-        focusTimer: createFocusTimer(timer.presetMinutes),
-      };
+      return completeFocusSession(current, sessionId, deriveFocusCompletionTiming(current.focusTimer));
     });
     announceCompletedFocus(deriveFocusCompletionTiming(snapshot.focusTimer).actualMinutes);
     notifyFocusComplete(sessionId);
@@ -540,7 +561,7 @@ export default function NookPage() {
     const handleKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        if (backgroundBlocked && !quickOpen) return;
+        if ((backgroundBlocked && !quickOpen) || document.querySelector('.v3-task-dialog')) return;
         setQuickOpen((open) => !open);
       }
     };
@@ -549,13 +570,12 @@ export default function NookPage() {
   }, [backgroundBlocked, quickOpen]);
 
   useEffect(() => {
-    if (!toast) return;
+    if (!toast || (undoState && (holdUndo || dialogOpen || focusRoom))) return;
     const timeout = window.setTimeout(() => {
       setToast(null);
-      setUndoState(null);
     }, undoState ? 8_000 : 4_800);
     return () => window.clearTimeout(timeout);
-  }, [toast, undoState]);
+  }, [toast, undoState, holdUndo, dialogOpen, focusRoom]);
 
   const dailyRecord = useMemo(
     () => snapshot?.dailyRecords.find((record) => record.dayKey === todayKey),
@@ -580,11 +600,42 @@ export default function NookPage() {
   }
 
   const readySnapshot: NookSnapshot = snapshot;
+  const saveError = saveStatus === 'error'
+    ? (readBlocked ? copy.messages.readError : copy.messages.saveError)
+    : undefined;
+  const completedSession = focusRoom && snapshot.focusSessions.length > focusRoom.sessionCount
+    ? snapshot.focusSessions.at(-1) ?? null
+    : null;
   const focusTimer = { ...readySnapshot.focusTimer, remainingSeconds: displayedRemaining };
   const todayTasks = readySnapshot.tasks.filter((task) => task.dayKey === todayKey);
-  const plannedMinutes = todayTasks.reduce((total, task) => total + task.minutes, 0);
   const capacityMinutes = dailyRecord?.capacityMinutes ?? 240;
-  const overCapacityBy = Math.max(0, plannedMinutes - capacityMinutes);
+  const replan = planOverflow(todayTasks, capacityMinutes);
+  const saveLabel = saveError || copy.footer.save[saveStatus];
+  const backupName = `nook-backup-${todayKey}.json`;
+  const notificationHint = notificationState && notificationState !== 'shown' ? copy.focus[notificationState] : undefined;
+
+  function announceNewAnchor(taskId: string, previousId: string | undefined, updatedAt: string) {
+    const previous = todayTasks.find((task) => task.id === previousId);
+    if (!previous) {
+      notify(copy.messages.anchorSet(false));
+      return;
+    }
+    notify(`“${previous.title}” ${copy.today.demoted}`, {
+      label: copy.today.laneRestored,
+      restore(current) {
+        const chosen = current.tasks.find((task) => task.id === taskId);
+        const previousTask = current.tasks.find((task) => task.id === previousId);
+        if (chosen?.updatedAt !== updatedAt || previousTask?.updatedAt !== updatedAt
+          || chosen.lane !== 'anchor' || previousTask.lane !== 'support' || chosen.done || previousTask.done
+          || previousTask.dayKey !== todayKey || chosen.dayKey !== todayKey) return current;
+        return {
+          ...current,
+          tasks: current.tasks.map((task) => task.id === taskId ? { ...task, lane: 'support' as const }
+            : task.id === previousId ? { ...task, lane: 'anchor' as const } : task),
+        };
+      },
+    });
+  }
 
   function addTask(input: NewTaskInput) {
     const nowIso = new Date().toISOString();
@@ -592,9 +643,7 @@ export default function NookPage() {
     const title = boundedText(input.title.trim(), NOOK_INPUT_LIMITS.taskTitle);
     const category = boundedText(input.category.trim(), NOOK_INPUT_LIMITS.taskCategory);
     if (!title) return;
-    const replacesAnchor = input.lane === 'anchor' && readySnapshot.tasks.some((task) => (
-      task.dayKey === todayKey && task.lane === 'anchor' && !task.done
-    ));
+    const previousAnchor = todayTasks.find((task) => task.lane === 'anchor' && !task.done);
     setSnapshot((current) => {
       if (!current) return current;
       const tasks = input.lane === 'anchor'
@@ -625,10 +674,10 @@ export default function NookPage() {
     if (activationStep === 'anchor' && input.lane === 'anchor') {
       setActivationStep('home');
       activateTab('home');
-      notify(copy.messages.anchorReady);
       return;
     }
-    notify(input.lane === 'anchor' ? copy.messages.anchorSet(replacesAnchor) : copy.messages.taskAdded);
+    if (input.lane === 'anchor') announceNewAnchor(taskId, previousAnchor?.id, nowIso);
+    else notify(copy.messages.taskAdded);
   }
 
   function repeatTask(sourceTaskId: string) {
@@ -637,9 +686,7 @@ export default function NookPage() {
 
     const now = new Date();
     const taskId = uid('task');
-    const replacesAnchor = source.lane === 'anchor' && readySnapshot.tasks.some((task) => (
-      task.dayKey === todayKey && task.lane === 'anchor' && !task.done
-    ));
+    const previousAnchor = todayTasks.find((task) => task.lane === 'anchor' && !task.done);
     setSnapshot((current) => current
       ? repeatTaskFromHistory(current, sourceTaskId, todayKey, taskId, now).snapshot
       : current);
@@ -647,10 +694,10 @@ export default function NookPage() {
     if (activationStep === 'anchor' && source.lane === 'anchor') {
       setActivationStep('home');
       activateTab('home');
-      notify(copy.messages.anchorReady);
       return;
     }
-    notify(source.lane === 'anchor' ? copy.messages.anchorSet(replacesAnchor) : copy.messages.taskRepeated);
+    if (source.lane === 'anchor') announceNewAnchor(taskId, previousAnchor?.id, now.toISOString());
+    else notify(copy.messages.taskRepeated);
   }
 
   function toggleTask(taskId: string) {
@@ -683,32 +730,54 @@ export default function NookPage() {
   }
 
   function changeTaskLane(taskId: string, lane: TaskLane) {
+    const chosen = todayTasks.find((task) => task.id === taskId);
+    if (!chosen || chosen.lane === lane) return;
+    const previous = lane === 'anchor' && !chosen.done
+      ? todayTasks.find((task) => !task.done && task.lane === 'anchor') : undefined;
     const nowIso = new Date().toISOString();
-    setSnapshot((current) => {
-      if (!current) return current;
-      return {
-        ...current,
-        tasks: current.tasks.map((task) => {
-          if (lane === 'anchor' && task.id !== taskId && task.dayKey === todayKey && task.lane === 'anchor') {
-            return { ...task, lane: 'support' as TaskLane, updatedAt: nowIso };
-          }
-          return task.id === taskId ? { ...task, lane, updatedAt: nowIso } : task;
-        }),
-      };
+    setSnapshot((current) => ({
+      ...current,
+      tasks: current.tasks.map((task) => {
+        if (task.id === taskId) return { ...task, lane, updatedAt: nowIso };
+        if (lane === 'anchor' && !chosen.done && task.dayKey === todayKey && task.lane === 'anchor' && !task.done) {
+          return { ...task, lane: 'support' as const, updatedAt: nowIso };
+        }
+        return task;
+      }),
+    }));
+    if (previous) notify(`“${previous.title}” ${copy.today.demoted}`, {
+      label: copy.today.laneRestored,
+      restore(current) {
+        const changed = current.tasks.find((task) => task.id === taskId);
+        const displaced = current.tasks.find((task) => task.id === previous.id);
+        if (changed?.updatedAt !== nowIso || displaced?.updatedAt !== nowIso) return current;
+        return { ...current, tasks: current.tasks.map((task) => task === changed
+          ? { ...task, lane: chosen.lane } : task === displaced ? { ...task, lane: previous.lane } : task) };
+      },
     });
   }
 
-  function focusTask(taskId: string) {
+  function focusTask(taskId: string, confirmed = false) {
     const task = readySnapshot.tasks.find((item) => item.id === taskId);
-    setSnapshot((current) => current ? {
+    if (!task) return;
+    const timer = readySnapshot.focusTimer;
+    const previous = readySnapshot.tasks.find((item) => item.id === timer.taskId);
+    const customIntention = timer.intention.trim() && timer.intention.trim() !== previous?.title;
+    if (!confirmed && timer.taskId !== taskId && (timer.startedAt || customIntention)) {
+      setSwitchTaskId(taskId);
+      return;
+    }
+    setSwitchTaskId(null);
+    setSnapshot((current) => ({
       ...current,
       selectedTaskId: taskId,
       focusTimer: {
         ...current.focusTimer,
         taskId,
-        intention: current.focusTimer.intention.trim() || task?.title || '',
+        intention: current.focusTimer.taskId === taskId && current.focusTimer.intention.trim()
+          ? current.focusTimer.intention : task.title,
       },
-    } : current);
+    }));
     setActivationStep('idle');
     activateTab('focus');
   }
@@ -735,7 +804,6 @@ export default function NookPage() {
     if (continuesActivation) {
       setActivationStep('anchor');
       activateTab('today');
-      notify(copy.messages.morningNextAnchor);
     } else {
       notify(copy.messages.morningSaved);
     }
@@ -773,6 +841,11 @@ export default function NookPage() {
     };
     setSnapshot((current) => current ? { ...current, habits: [...current.habits, habit] } : current);
     notify(copy.messages.habitAdded);
+    requestAnimationFrame(() => {
+      const added = document.getElementById(`habit-${habit.id}`);
+      added?.focus({ preventScroll: true });
+      added?.scrollIntoView({ block: 'center' });
+    });
   }
 
   function toggleHabitToday(habitId: string, nextValue: number) {
@@ -814,8 +887,9 @@ export default function NookPage() {
   }
 
   function setFocusPreset(minutes: number) {
+    if (readySnapshot.focusTimer.startedAt || readySnapshot.focusTimer.pausedAt) return;
     setSnapshot((current) => {
-      if (!current) return current;
+      if (current.focusTimer.startedAt || current.focusTimer.pausedAt) return current;
       const next = createFocusTimer(minutes);
       return {
         ...current,
@@ -834,7 +908,8 @@ export default function NookPage() {
   function toggleTimer() {
     const now = new Date();
     const currentTimer = readySnapshot.focusTimer;
-    if (currentTimer.running) announcePausedFocus(currentTimer);
+    if (!currentTimer.startedAt) setLastSessionId(null);
+    if (currentTimer.running) announcePausedFocus();
     else {
       completedTimerRef.current = null;
       focusCompletionInFlightRef.current = false;
@@ -884,30 +959,13 @@ export default function NookPage() {
     focusCompletionInFlightRef.current = true;
     const now = new Date();
     const timing = deriveEarlyFocusCompletionTiming(timer, now);
-    const session: FocusSession = {
-      id: uid('focus'),
-      taskId: timer.taskId,
-      dayKey: timing.dayKey,
-      status: 'completed',
-      plannedMinutes: timer.presetMinutes,
-      actualMinutes: timing.actualMinutes,
-      intention: timer.intention.trim(),
-      distractions: timer.distractions.length,
-      sessionNote: timer.sessionNote.trim(),
-      startedAt: timing.startedAt,
-      endedAt: timing.endedAt,
-    };
+    const sessionId = uid('focus');
     completedTimerRef.current = timer.endsAt ?? timing.endedAt;
-    setSnapshot((current) => {
-      if (!current?.focusTimer.startedAt) return current;
-      return {
-        ...current,
-        focusSessions: [...current.focusSessions, session],
-        focusTimer: createFocusTimer(timer.presetMinutes),
-      };
-    });
+    setSnapshot((current) => current.focusTimer.startedAt === timer.startedAt
+      ? completeFocusSession(current, sessionId, timing)
+      : current);
     announceCompletedFocus(timing.actualMinutes);
-    notifyFocusComplete(session.id);
+    notifyFocusComplete(sessionId);
   }
 
   function enterFocusRoom(source: HTMLElement | null) {
@@ -947,6 +1005,31 @@ export default function NookPage() {
     });
   }
 
+  function removeThought(index: number) {
+    const timer = readySnapshot.focusTimer;
+    const removed = timer.distractions[index];
+    if (!removed) return;
+    const beforeCount = readySnapshot.focusSessions.length;
+    const remaining = timer.distractions.filter((_, i) => i !== index);
+    setSnapshot((current) => current.focusTimer.distractions[index] !== removed ? current : ({
+      ...current, focusTimer: {
+        ...current.focusTimer,
+        distractions: current.focusTimer.distractions.filter((_, i) => i !== index),
+      },
+    }));
+    notify(copy.focus.removed, {
+      label: copy.focus.restored,
+      restore(current) {
+        const thoughts = current.focusTimer.distractions;
+        if (current.focusSessions.length !== beforeCount || thoughts.length >= NOOK_INPUT_LIMITS.distractions
+          || !remaining.every((thought, i) => thoughts[i] === thought)) return current;
+        const distractions = [...thoughts];
+        distractions.splice(index, 0, removed);
+        return { ...current, focusTimer: { ...current.focusTimer, distractions } };
+      },
+    });
+  }
+
   function resetTimer() {
     setSnapshot((current) => {
       if (!current) return current;
@@ -968,40 +1051,24 @@ export default function NookPage() {
   }
 
   function replanOverflow() {
-    if (!overCapacityBy) {
-      notify(copy.messages.alreadyFits);
-      return;
-    }
-    const candidates = todayTasks
-      .filter((task) => !task.done && task.lane !== 'anchor')
-      .sort((left, right) => {
-        const laneWeight = (lane: TaskLane) => lane === 'optional' ? 0 : 1;
-        return laneWeight(left.lane) - laneWeight(right.lane) || right.minutes - left.minutes;
-      });
-    let movedMinutes = 0;
-    const movedIds = new Set<string>();
-    for (const task of candidates) {
-      if (movedMinutes >= overCapacityBy) break;
-      movedIds.add(task.id);
-      movedMinutes += task.minutes;
-    }
-    if (!movedIds.size) {
-      notify(copy.messages.anchorOverload);
-      return;
-    }
+    if (!capacityMinutes || !replan.moves.length) return;
+    const movedIds = new Set(replan.moves.map((task) => task.id));
     const tomorrow = addDays(todayKey, 1);
     const nowIso = new Date().toISOString();
     setSnapshot((current) => current ? {
       ...current,
-      tasks: current.tasks.map((task) => movedIds.has(task.id)
+      tasks: current.tasks.map((task) => movedIds.has(task.id) && !task.done && task.lane !== 'anchor' && task.dayKey === todayKey
         ? { ...task, dayKey: tomorrow, updatedAt: nowIso }
         : task),
     } : current);
-    notify(copy.messages.replanMoved(movedIds.size), {
+    const remaining = `${replan.remaining}/${capacityMinutes} ${copy.common.units.minuteShort}`;
+    const overflow = replan.remaining > capacityMinutes
+      ? ` · ${copy.today.overflow} ${replan.remaining - capacityMinutes} ${copy.common.units.minuteShort}` : '';
+    notify(`${copy.messages.replanMoved(movedIds.size)} ${copy.today.left} ${remaining}${overflow}`, {
       label: copy.messages.previousPlanRestored,
       restore: (current) => ({
         ...current,
-        tasks: current.tasks.map((task) => movedIds.has(task.id) && task.dayKey === tomorrow
+        tasks: current.tasks.map((task) => movedIds.has(task.id) && task.dayKey === tomorrow && task.updatedAt === nowIso
           ? { ...task, dayKey: todayKey } : task),
       }),
     });
@@ -1031,8 +1098,26 @@ export default function NookPage() {
       'close-day': copy.notes.templates.closeDay.content,
       'weekly-reflection': copy.notes.templates.weeklyReflection.content,
     }[templateId];
-    changeNoteContent(dayKey, existing.trim() ? `${existing.trimEnd()}\n\n${template}` : template);
-    notify(copy.messages.templateAdded);
+    const insert = appendNoteTemplate(existing, template);
+    if (!insert) {
+      notify(copy.notes.full);
+      return null;
+    }
+    changeNoteContent(dayKey, insert.next);
+    notify(copy.messages.templateAdded, {
+      label: copy.notes.undone,
+      restore(current) {
+        const target = current.notes.find((note) => note.dayKey === dayKey);
+        if (!target?.content.startsWith(insert.next)) return current;
+        return {
+          ...current,
+          notes: current.notes.map((note) => note === target
+            ? { ...note, content: existing + note.content.slice(insert.next.length), updatedAt: new Date().toISOString() }
+            : note),
+        };
+      },
+    });
+    return insert.start;
   }
 
   function exportBackup() {
@@ -1040,25 +1125,25 @@ export default function NookPage() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `nook-backup-${todayKey}.json`;
+    link.download = backupName;
     link.click();
     URL.revokeObjectURL(url);
-    notify(copy.messages.backupExported);
   }
 
-  async function readImport(file: File) {
-    try {
-      const imported = parseBackup(await file.text(), { now: new Date() });
-      setPendingImport(imported);
-      setBackupOpen(false);
-    } catch {
-      notify(copy.messages.invalidBackup);
-    }
+  function reviewCapture(sessionId: string, index: number, thought: string, action: 'move' | 'discard') {
+    const now = new Date().toISOString();
+    let changed = false;
+    setSnapshot((current) => {
+      const next = reviewFocusCapture(current, sessionId, index, thought, action, now);
+      changed = next !== current;
+      return next;
+    });
+    return changed;
   }
 
   function confirmImport() {
     if (!pendingImport) return;
-    const imported = ensureCurrentDay(pendingImport, todayKey, new Date().toISOString());
+    const imported = ensureCurrentDay(pendingImport.snapshot, todayKey, new Date().toISOString());
     replaceWithUndo(imported, getNookCopy(imported.settings.language).messages.backupImported);
     setPendingImport(null);
     setSelectedNoteDay(todayKey);
@@ -1073,6 +1158,7 @@ export default function NookPage() {
   }
 
   function replaceWithUndo(replacement: NookSnapshot, message: string) {
+    setReadBlocked(false);
     let previous = readySnapshot;
     storeRef.current?.replace(replacement, (latest) => {
       previous = latest;
@@ -1089,16 +1175,24 @@ export default function NookPage() {
 
   function undoLastAction() {
     if (!undoState) return;
-    setSnapshot((current) => undoState.replacement && JSON.stringify(undoState.replacement) !== JSON.stringify(current)
-      ? current : undoState.restore(current));
-    setUndoState(null);
-    setToast({ message: undoState.label });
+    let restored = false;
+    setSnapshot((current) => {
+      if (undoState.replacement && JSON.stringify(undoState.replacement) !== JSON.stringify(current)) return current;
+      const next = undoState.restore(current);
+      restored = next !== current;
+      return next;
+    });
+    setHoldUndo(false);
+    setToast({ message: restored ? undoState.label : copy.messages.undoExpired });
   }
 
   function runQuickAction(actionId: QuickActionId) {
     setQuickOpen(false);
     if (actionId === 'morning') setMorningPlanOpen(true);
-    else if (actionId === 'today') activateTab('today');
+    else if (actionId === 'today' || actionId === 'add') {
+      setTaskDialogRequested(actionId === 'add');
+      activateTab('today');
+    }
     else if (actionId === 'focus') activateTab('focus');
     else if (actionId === 'close') setCloseDayOpen(true);
     else setBackupOpen(true);
@@ -1115,10 +1209,11 @@ export default function NookPage() {
     const shouldGuideFirstPlan = openMorningPlan
       && !dailyRecord?.openedAt
       && !readySnapshot.tasks.some((task) => task.dayKey === todayKey);
-    setSnapshot((current) => current ? {
+    if (replayingGuide) setReplayingGuide(false);
+    else setSnapshot((current) => ({
       ...current,
       settings: { ...current.settings, onboardingCompleted: true },
-    } : current);
+    }));
     setActivationStep(shouldGuideFirstPlan ? 'morning' : 'idle');
     if (openMorningPlan) setMorningPlanOpen(true);
     else {
@@ -1131,15 +1226,13 @@ export default function NookPage() {
   function replayOnboarding() {
     setBackupOpen(false);
     setActivationStep('idle');
-    setSnapshot((current) => current ? {
-      ...current,
-      settings: { ...current.settings, onboardingCompleted: false },
-    } : current);
+    setReplayingGuide(true);
   }
 
   const quickActionLabels: Record<QuickActionId, string> = {
     morning: copy.dialogs.quickActions.openMorning,
     today: copy.dialogs.quickActions.reviewToday,
+    add: copy.today.capture.addTask,
     focus: copy.dialogs.quickActions.startFocus,
     close: copy.dialogs.quickActions.closeDay,
     backup: copy.dialogs.quickActions.backup,
@@ -1175,6 +1268,15 @@ export default function NookPage() {
           onOpenSettings={() => setBackupOpen(true)}
         />
 
+        {saveError && (
+          <aside className="v3-storage-warning" role="alert">
+            <span>{saveError}</span>
+            <button type="button" className="v2-button-secondary" onClick={readBlocked ? () => setBackupOpen(true) : exportBackup}>
+              {readBlocked ? copy.dialogs.quickActions.backup : copy.dialogs.backup.exportTitle}
+            </button>
+          </aside>
+        )}
+
         <section
           ref={scrollRef}
           className="nook-scroll v2-scroll"
@@ -1191,10 +1293,20 @@ export default function NookPage() {
                   <p className="v3-focus-banner__title" role="status">
                     {focusTimer.running ? copy.focus.room.runningTitle : copy.focus.room.pausedTitle}
                   </p>
-                  <p className="v3-focus-banner__intention">
+                  <p className="v3-focus-banner__intention" title={focusTimer.intention}>
                     {focusTimer.intention.trim() || copy.focus.room.intentionFallback}
                   </p>
                 </div>
+                {focusTimer.distractions.length > 0 && (
+                  <button type="button" className="nook-thought-link" onClick={() => {
+                    activateTab('focus');
+                    requestAnimationFrame(() => {
+                      const pad = document.getElementById('v2-distraction-title');
+                      pad?.focus({ preventScroll: true });
+                      pad?.scrollIntoView({ block: 'start' });
+                    });
+                  }}>{copy.focus.list} · {focusTimer.distractions.length}</button>
+                )}
                 <span className="v3-focus-banner__time" aria-label={copy.focus.timer.remaining(formatTimer(displayedRemaining))}>
                   {formatTimer(displayedRemaining)}
                 </span>
@@ -1223,6 +1335,10 @@ export default function NookPage() {
                   guideNextMove={activationStep === 'home'}
                   notes={snapshot.notes}
                   onNavigate={activateTab}
+                  onOpenTodayNote={() => {
+                    setSelectedNoteDay(todayKey);
+                    activateTab('notes');
+                  }}
                   onFocusTask={focusTask}
                   onOpenMorningPlan={() => setMorningPlanOpen(true)}
                   onCloseDay={() => setCloseDayOpen(true)}
@@ -1232,6 +1348,8 @@ export default function NookPage() {
               {activeTab === 'today' && (
                 <>
                   <TodayView
+                    requestCapture={taskDialogRequested}
+                    onRequestHandled={() => setTaskDialogRequested(false)}
                     dayKey={todayKey}
                     dailyRecord={dailyRecord}
                     guideAnchor={activationStep === 'anchor'}
@@ -1249,15 +1367,33 @@ export default function NookPage() {
                     title={copy.premium.replan.title}
                     description={copy.premium.replan.description}
                   >
-                    <div className="v2-replan">
-                      <p>
-                        {overCapacityBy
-                          ? copy.premium.replan.overCapacity(overCapacityBy)
-                          : copy.premium.replan.fits}
-                      </p>
-                      <button className="v2-button v2-button--primary" type="button" onClick={replanOverflow} disabled={!overCapacityBy}>
-                        {copy.premium.replan.action}
-                      </button>
+                    <div className="v2-replan" id="nook-replan" tabIndex={-1}>
+                      <div>
+                        <p>{!capacityMinutes ? copy.today.unset : !replan.excess ? copy.premium.replan.fits
+                          : replan.moves.length ? copy.premium.replan.overCapacity(replan.excess) : copy.today.noMove}</p>
+                        {replan.moves.length > 0 && (
+                          <ol className="nook-moves">
+                            {replan.moves.map((task) => (
+                              <li key={task.id}>
+                                <span>{task.title}</span>
+                                <small>{copy.today.lanes[task.lane].label} · {task.minutes} {copy.common.units.minuteShort}</small>
+                              </li>
+                            ))}
+                          </ol>
+                        )}
+                      </div>
+                      {!capacityMinutes ? (
+                        <button type="button" className="v2-button v2-button--primary" onClick={() => {
+                          const field = document.querySelector<HTMLInputElement>('.v2-capacity__input');
+                          field?.focus();
+                          field?.select();
+                          field?.scrollIntoView({ block: 'center' });
+                        }}>{copy.today.setTime}</button>
+                      ) : replan.moves.length > 0 && (
+                        <button className="v2-button v2-button--primary" type="button" onClick={replanOverflow}>
+                          {copy.today.tomorrow} · {replan.minutes} {copy.common.units.minuteShort}
+                        </button>
+                      )}
                     </div>
                   </PremiumPreview>
                 </>
@@ -1272,32 +1408,20 @@ export default function NookPage() {
                     onAddHabit={addHabit}
                     onToggleToday={toggleHabitToday}
                   />
-                  <PremiumPreview
-                    className="v2-owner-tool v3-habit-routine"
-                    title={copy.premium.routine.title}
-                    description={copy.premium.routine.description}
-                  >
-                    <div className="v2-routine-designer">
-                      {snapshot.habits.filter((habit) => !habit.archivedAt).map((habit) => (
-                        <label key={habit.id} className="v2-routine-row">
-                          <span>{habit.label}</span>
-                          <input
-                            className="v2-field"
-                            defaultValue={habit.minimum}
-                            maxLength={NOOK_INPUT_LIMITS.habitMinimum}
-                            onBlur={(event) => updateHabitMinimum(habit.id, event.currentTarget.value)}
-                            aria-label={copy.premium.routine.minimumFor(habit.label)}
-                          />
-                        </label>
-                      ))}
-                    </div>
-                  </PremiumPreview>
+                  <RoutineDesigner
+                    habits={snapshot.habits}
+                    onUpdate={updateHabitMinimum}
+                    saveLabel={saveLabel}
+                  />
                 </>
               )}
 
               {activeTab === 'focus' && (
                 <>
                   <FocusView
+                    saveLabel={saveLabel}
+                    lastSessionId={lastSessionId}
+                    captureReview={<FocusCaptures sessions={snapshot.focusSessions} onReview={reviewCapture} />}
                     dayKey={todayKey}
                     dayClosed={Boolean(dailyRecord?.closedAt)}
                     timer={focusTimer}
@@ -1315,13 +1439,7 @@ export default function NookPage() {
                       },
                     } : current)}
                     onAddDistraction={addFocusDistraction}
-                    onRemoveDistraction={(index) => setSnapshot((current) => current ? {
-                      ...current,
-                      focusTimer: {
-                        ...current.focusTimer,
-                        distractions: current.focusTimer.distractions.filter((_, itemIndex) => itemIndex !== index),
-                      },
-                    } : current)}
+                    onRemoveDistraction={removeThought}
                     onChangeSessionNote={(sessionNote) => setSnapshot((current) => current ? {
                       ...current,
                       focusTimer: {
@@ -1330,36 +1448,29 @@ export default function NookPage() {
                       },
                     } : current)}
                   />
-                  <PremiumPreview
-                    className="v2-owner-tool v3-focus-profiles"
-                    title={copy.premium.profiles.title}
-                    description={copy.premium.profiles.description}
-                  >
+                  <details className="v2-owner-tool v3-focus-profiles">
+                    <summary>{copy.premium.profiles.title} · {copy.common.premiumPreview}</summary>
+                    <p>{focusTimer.startedAt || focusTimer.pausedAt ? copy.focus.durationLocked : copy.premium.profiles.description}</p>
                     <div className="v2-profile-list" aria-label={copy.premium.profiles.groupLabel}>
-                      {[
-                        { label: copy.premium.profiles.reset, minutes: 15 },
-                        { label: copy.premium.profiles.steady, minutes: 25 },
-                        { label: copy.premium.profiles.deep, minutes: 50 },
-                        { label: copy.premium.profiles.immersion, minutes: 90 },
-                      ].map((profile) => (
-                        <button
-                          key={profile.label}
-                          className="v2-profile"
-                          type="button"
-                          onClick={() => setFocusPreset(profile.minutes)}
-                          aria-pressed={snapshot.focusTimer.presetMinutes === profile.minutes}
-                        >
-                          <strong>{profile.label}</strong>
-                          <span>{profile.minutes} {copy.common.units.minuteShort}</span>
+                      {focusProfiles(copy).map(({ label, minutes }) => (
+                        <button key={minutes} className="v2-profile" type="button"
+                          disabled={Boolean(focusTimer.startedAt || focusTimer.pausedAt)}
+                          onClick={() => setFocusPreset(minutes)}
+                          aria-pressed={focusTimer.presetMinutes === minutes}>
+                          <strong>{label}</strong><span>{minutes} {copy.common.units.minuteShort}</span>
                         </button>
                       ))}
                     </div>
-                  </PremiumPreview>
+                  </details>
                 </>
               )}
 
               {activeTab === 'notes' && (
                 <NotesView
+                  todayKey={todayKey}
+                  saveLabel={saveLabel}
+                  saveError={saveError}
+                  closingNote={snapshot.dailyRecords.find((record) => record.dayKey === selectedNoteDay)?.closingNote}
                   notes={snapshot.notes}
                   selectedDayKey={selectedNoteDay}
                   onSelectDay={selectNoteDay}
@@ -1397,9 +1508,10 @@ export default function NookPage() {
         <FocusRoom
           origin={focusRoom.origin}
           timer={focusTimer}
-          completedSession={snapshot.focusSessions.length > focusRoom.sessionCount
-            ? snapshot.focusSessions.at(-1) ?? null
-            : null}
+          completedSession={completedSession}
+          notificationHint={notificationHint}
+          saveError={saveError}
+          captureReview={completedSession && <FocusCaptures sessions={[completedSession]} onReview={reviewCapture} />}
           onAddDistraction={addFocusDistraction}
           onClose={() => {
             setFocusRoom(null);
@@ -1412,6 +1524,7 @@ export default function NookPage() {
       )}
 
       <MorningPlanDialog
+        key={String(morningPlanOpen)}
         open={morningPlanOpen}
         record={dailyRecord ?? createDailyRecord(todayKey)}
         onClose={() => {
@@ -1426,19 +1539,52 @@ export default function NookPage() {
         onClose={() => setCloseDayOpen(false)}
         onSubmit={submitCloseDay}
       />
-      <BackupDialog
-        open={backupOpen}
-        language={snapshot.settings.language}
-        onClose={() => setBackupOpen(false)}
-        onLanguageChange={changeLanguage}
-        onReplayOnboarding={replayOnboarding}
-        onExport={exportBackup}
-        onImportFile={readImport}
-        onReset={() => {
-          setBackupOpen(false);
-          setResetConfirmOpen(true);
-        }}
-      />
+      {backupOpen && (
+        <BackupDialog
+          backupName={backupName}
+          onQuick={() => {
+            setBackupOpen(false);
+            setQuickOpen(true);
+          }}
+          language={snapshot.settings.language}
+          onClose={() => setBackupOpen(false)}
+          onLanguageChange={changeLanguage}
+          onReplayOnboarding={replayOnboarding}
+          onExport={exportBackup}
+          onImport={(imported, fileName) => {
+            setPendingImport({ snapshot: imported, fileName });
+            setBackupOpen(false);
+          }}
+          onReset={() => {
+            setBackupOpen(false);
+            setResetConfirmOpen(true);
+          }}
+        />
+      )}
+
+      {switchTask && (
+        <ModalFrame labelId="switch-task-title" descriptionId="switch-task-description" onClose={() => setSwitchTaskId(null)}>
+          <div className="v2-dialog-heading">
+            <h2 className="v2-dialog-title" id="switch-task-title">{copy.focus.switchTitle}</h2>
+            <p className="v3-intention-change">
+              {focusTimer.intention.trim() || copy.focus.room.intentionFallback}
+              <span aria-hidden="true"> → </span>
+              <strong>{switchTask.title}</strong>
+            </p>
+            <p className="v2-dialog-description" id="switch-task-description">
+              {focusTimer.startedAt ? copy.focus.switchActive : copy.focus.switchDraft}
+            </p>
+          </div>
+          <div className="v2-dialog-actions">
+            <button className="v2-button-secondary" type="button" onClick={() => setSwitchTaskId(null)}>
+              {copy.focus.keepTask}
+            </button>
+            <button className="v2-button-primary" type="button" onClick={() => focusTask(switchTask.id, true)}>
+              {copy.focus.switchTask}
+            </button>
+          </div>
+        </ModalFrame>
+      )}
 
       {quickOpen && (
         <ModalFrame labelId="quick-actions-title" onClose={() => setQuickOpen(false)}>
@@ -1447,16 +1593,18 @@ export default function NookPage() {
             <h2 className="v2-dialog-title" id="quick-actions-title">{copy.dialogs.quickActions.title}</h2>
           </div>
           <div className="v2-command-list">
-            {QUICK_ACTIONS.map(({ id: actionId, icon: ActionIcon }) => (
-              <button
-                key={actionId}
-                className="v2-command"
-                type="button"
-                onClick={() => runQuickAction(actionId)}
-              >
-                <ActionIcon {...actionIcon} />
-                <span>{quickActionLabels[actionId]}</span>
-              </button>
+            {QUICK_ACTIONS.map(({ id: actionId, icon: ActionIcon, group }) => (
+              <div key={actionId}>
+                {group && <h3 className="nook-command-group">{copy.dialogs.quickActions[group]}</h3>}
+                <button
+                  className="v2-command"
+                  type="button"
+                  onClick={() => runQuickAction(actionId)}
+                >
+                  <ActionIcon {...actionIcon} />
+                  <span>{quickActionLabels[actionId]}</span>
+                </button>
+              </div>
             ))}
           </div>
         </ModalFrame>
@@ -1472,15 +1620,13 @@ export default function NookPage() {
             <p className="v2-dialog-kicker">{copy.dialogs.importConfirm.kicker}</p>
             <h2 className="v2-dialog-title" id="confirm-import-title">{copy.dialogs.importConfirm.title}</h2>
             <p className="v2-dialog-description" id="confirm-import-description">
-              {copy.dialogs.importConfirm.description(
-                pendingImport.tasks.length,
-                pendingImport.habits.length,
-                pendingImport.notes.length,
-              )}
+              <strong className="v3-import-name">{pendingImport.fileName}</strong>
+              {copy.dialogs.backup.undoHint}
             </p>
           </div>
+          <BackupComparison current={snapshot} incoming={pendingImport.snapshot} />
           <div className="v2-dialog-actions">
-            <button className="v2-button-secondary" type="button" onClick={() => setPendingImport(null)}>
+            <button data-safe className="v2-button-secondary" type="button" onClick={() => setPendingImport(null)}>
               {copy.dialogs.importConfirm.keep}
             </button>
             <button className="v2-button-primary" type="button" onClick={confirmImport}>
@@ -1500,13 +1646,14 @@ export default function NookPage() {
             <p className="v2-dialog-kicker">{copy.dialogs.resetConfirm.kicker}</p>
             <h2 className="v2-dialog-title" id="confirm-reset-title">{copy.dialogs.resetConfirm.title}</h2>
             <p className="v2-dialog-description" id="confirm-reset-description">
-              {copy.dialogs.resetConfirm.description}
+              {copy.dialogs.resetConfirm.description} {copy.dialogs.backup.undoHint}
             </p>
           </div>
           <div className="v2-dialog-actions">
-            <button className="v2-button-secondary" type="button" onClick={() => setResetConfirmOpen(false)}>
+            <button data-safe className="v2-button-secondary" type="button" onClick={() => setResetConfirmOpen(false)}>
               {copy.dialogs.resetConfirm.keep}
             </button>
+            <button className="v2-button-secondary" type="button" onClick={exportBackup}>{copy.dialogs.backup.exportTitle}</button>
             <button className="v2-button-danger" type="button" onClick={confirmReset}>
               {copy.dialogs.resetConfirm.reset}
             </button>
@@ -1515,7 +1662,11 @@ export default function NookPage() {
       )}
 
       {toast && (
-        <div className="v2-toast" role="status" aria-live="polite">
+        <div className="v2-toast" role="status" aria-live="polite"
+          onFocus={() => setHoldUndo(true)} onBlur={() => setHoldUndo(false)}
+          onPointerEnter={(event) => { if (event.pointerType === 'mouse') setHoldUndo(true); }}
+          onPointerLeave={() => { if (!document.activeElement?.closest('.v2-toast')) setHoldUndo(false); }}
+        >
           {toast.focusSessionId && toast.focusSessionId === snapshot.focusSessions.at(-1)?.id && (
             <NepMascot key={toast.focusSessionId} pose="celebrate" />
           )}
@@ -1535,6 +1686,7 @@ export default function NookPage() {
 
       {onboardingOpen && (
         <NookOnboarding
+          replay={replayingGuide}
           language={snapshot.settings.language}
           onLanguageChange={changeLanguage}
           onComplete={completeOnboarding}

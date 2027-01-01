@@ -4,8 +4,11 @@ import test from 'node:test';
 import {
   DEFAULT_SNAPSHOT,
   NOOK_BACKUP_FORMAT,
+  NOOK_INPUT_LIMITS,
   NookStateError,
   addDays,
+  appendNoteTemplate,
+  completeFocusSession,
   createFocusTimer,
   currentHabitStreak,
   deriveEarlyFocusCompletionTiming,
@@ -14,12 +17,15 @@ import {
   deriveTaskHistorySuggestions,
   isDayKey,
   isFocusTimerComplete,
+  meaningfulMarkdown,
   migrateV1Snapshot,
   normalizeTaskMinutesInput,
   parseBackup,
   parseV2Snapshot,
+  planOverflow,
   remainingFocusSeconds,
   repeatTaskFromHistory,
+  reviewFocusCapture,
   serializeBackup,
   toDayKey,
   toggleTaskCompletion,
@@ -54,6 +60,48 @@ function task(overrides: Partial<Task> = {}): Task {
     ...overrides,
   };
 }
+
+test('zero means an unset budget in metrics and replan, never move tasks automatically', () => {
+  const current = DEFAULT_SNAPSHOT(NOW);
+  current.dailyRecords[0].capacityMinutes = 0;
+  current.tasks = [task()];
+  assert.equal(deriveDailyMetrics(current, TODAY).planned.remainingCapacityMinutes, null);
+  assert.deepEqual(planOverflow(current.tasks, 0).moves, []);
+  assert.deepEqual(planOverflow(current.tasks, 30).moves, []);
+});
+
+test('replan previews optional tasks first and leaves anchors and completed tasks even if still over', () => {
+  const tasks = [
+    task({ id: 'main', minutes: 45, lane: 'anchor' }),
+    task({ id: 'support', minutes: 25 }),
+    task({ id: 'optional', minutes: 20, lane: 'optional' }),
+    task({ id: 'done', minutes: 5, done: true, completedAt: NOW_ISO }),
+  ];
+  const plan = planOverflow(tasks, 60);
+  assert.deepEqual(plan.moves.map((item) => item.id), ['optional', 'support']);
+  assert.deepEqual([plan.excess, plan.minutes, plan.remaining], [35, 45, 50]);
+  assert.deepEqual(planOverflow(tasks, 75).moves.map((item) => item.id), ['optional']);
+  assert.equal(planOverflow(tasks, 10).remaining, 50);
+  assert.deepEqual(planOverflow([tasks[0], tasks[3]], 10).moves, []);
+  assert.equal(tasks[0].id, 'main');
+});
+
+test('template insertion keeps trailing whitespace, exposes the new heading and refuses partial writes', () => {
+  const content = 'Draft  \n';
+  const template = '## Morning\n';
+  const result = appendNoteTemplate(content, template);
+  assert.ok(result);
+  assert.equal(result.next, 'Draft  \n\n## Morning\n');
+  assert.equal(result.next.slice(result.start), template);
+  assert.equal(appendNoteTemplate('', template)?.start, 0);
+  assert.equal(appendNoteTemplate('x'.repeat(NOOK_INPUT_LIMITS.noteContent), template), null);
+});
+
+test('archive and Home share the written page criterion', () => {
+  assert.equal(meaningfulMarkdown('# Today  '), '');
+  assert.equal(meaningfulMarkdown('  ***  \n ## '), '');
+  assert.equal(meaningfulMarkdown('## Ghi nhớ\n\n- Một dòng'), 'Ghi nhớ Một dòng');
+});
 
 test('DEFAULT_SNAPSHOT creates an honest, deterministic v2 starting point', () => {
   const snapshot = DEFAULT_SNAPSHOT(NOW);
@@ -400,6 +448,57 @@ test('finishing focus early records only focused time and excludes a paused inte
     endedAt: '2026-08-27T10:05:00.000Z',
     startedAt: '2026-08-27T10:00:00.000Z',
   });
+});
+
+test('natural and early completion preserve private captures across backup until each is reviewed', () => {
+  const current = DEFAULT_SNAPSHOT(NOW);
+  const timer = {
+    ...createFocusTimer(25),
+    running: true,
+    startedAt: new Date(NOW.getTime() - 600_000).toISOString(),
+    endsAt: new Date(NOW.getTime() + 900_000).toISOString(),
+    distractions: ['Đọc lại bản thảo', 'Pha trà'],
+  };
+  const dayKey = toDayKey(NOW);
+  const note = { id: 'existing', dayKey, content: '# Draft', createdAt: NOW_ISO, updatedAt: NOW_ISO };
+  for (const timing of [deriveFocusCompletionTiming(timer), deriveEarlyFocusCompletionTiming(timer, NOW)]) {
+    const completed = completeFocusSession({ ...current, focusTimer: timer, notes: [note] }, 'session', timing);
+    const reloaded = parseBackup(serializeBackup(completed), { now: NOW });
+    assert.deepEqual(reloaded.focusTimer.distractions, []);
+    assert.equal(reloaded.focusSessions[0].actualMinutes, timing.actualMinutes);
+    assert.deepEqual(reloaded.focusSessions[0].pendingCaptures, timer.distractions);
+    assert.deepEqual(reloaded.notes, [note]);
+    const moved = reviewFocusCapture(reloaded, 'session', 0, 'Đọc lại bản thảo', 'move', NOW_ISO);
+    assert.equal(moved.notes[0].content, '# Draft\n\nĐọc lại bản thảo');
+    assert.deepEqual(moved.focusSessions[0].pendingCaptures, ['Pha trà']);
+    assert.equal(reviewFocusCapture(moved, 'session', 0, 'Đọc lại bản thảo', 'move', NOW_ISO), moved);
+    const done = reviewFocusCapture(moved, 'session', 0, 'Pha trà', 'discard', NOW_ISO);
+    assert.equal(done.focusSessions[0].distractions, 2);
+    assert.equal(done.focusSessions[0].pendingCaptures, undefined);
+    assert.deepEqual(done.notes, moved.notes);
+    assert.deepEqual(parseBackup(serializeBackup(done), { now: NOW }), done);
+  }
+});
+
+test('captures use the session date, reject invalid backups and stay pending when a note is full', () => {
+  const current = DEFAULT_SNAPSHOT(NOW);
+  const dayKey = addDays(toDayKey(NOW), -1);
+  const timing = { dayKey, startedAt: NOW_ISO, endedAt: NOW_ISO, actualMinutes: 0 };
+  current.focusTimer.distractions = ['Idea'];
+  const completed = completeFocusSession(current, 'session', timing);
+  const moved = reviewFocusCapture(completed, 'session', 0, 'Idea', 'move', NOW_ISO);
+  const previousDay = moved.notes.find((note) => note.dayKey === dayKey);
+  assert.ok(previousDay);
+  assert.equal(previousDay.content, 'Idea');
+  assert.deepEqual(moved.notes[0], current.notes[0]);
+  const full = { ...completed, notes: [{ ...previousDay, content: 'x'.repeat(NOOK_INPUT_LIMITS.noteContent) }] };
+  assert.equal(reviewFocusCapture(full, 'session', 0, 'Idea', 'move', NOW_ISO), full);
+  for (const pendingCaptures of [['Idea', 'extra'], [''], [null], ['x'.repeat(NOOK_INPUT_LIMITS.distraction + 1)]]) {
+    assert.throws(() => parseV2Snapshot({
+      ...completed,
+      focusSessions: [{ ...completed.focusSessions[0], pendingCaptures }],
+    }), NookStateError);
+  }
 });
 
 test('daily metrics derive planned capacity, completed focus, and habit completion', () => {

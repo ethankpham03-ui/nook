@@ -34,8 +34,8 @@ import {
   NOOK_INPUT_LIMITS,
   TASK_MINUTES_INPUT,
   currentHabitStreak,
+  meaningfulMarkdown,
   deriveTaskHistorySuggestions,
-  normalizeTaskMinutesInput,
 } from '../lib/nook-state';
 import type {
   DailyRecord,
@@ -51,12 +51,19 @@ import type {
 
 const TASK_LANE_IDS = ['anchor', 'support', 'optional'] as const satisfies readonly TaskLane[];
 
-const FOCUS_PRESETS = [15, 25, 50, 90] as const;
+export function focusProfiles(copy: NookCopy) {
+  const names = copy.premium.profiles;
+  return [
+    { label: names.reset, minutes: 15 },
+    { label: names.steady, minutes: 25 },
+    { label: names.deep, minutes: 50 },
+    { label: names.immersion, minutes: 90 },
+  ];
+}
 const COMPASS_MINIMUM_DAYS = 3;
 
 const VIEW_TERMS = {
   en: {
-    capacityUnset: 'Set a capacity to keep the plan honest.',
     checklist: { one: 'checklist item', other: 'checklist items' },
     daily: 'Daily',
     habit: 'Habit',
@@ -64,7 +71,6 @@ const VIEW_TERMS = {
     open: { one: 'open', other: 'open', zero: 'open' },
   },
   vi: {
-    capacityUnset: 'Đặt quỹ thời gian để kế hoạch không bị quá tải.',
     checklist: { one: 'mục danh sách', other: 'mục danh sách' },
     daily: 'Hằng ngày',
     habit: 'Thói quen',
@@ -72,7 +78,6 @@ const VIEW_TERMS = {
     open: { one: 'còn lại', other: 'còn lại', zero: 'còn lại' },
   },
 } as const satisfies Record<Language, {
-  capacityUnset: string;
   checklist: { one: string; other: string };
   daily: string;
   habit: string;
@@ -111,7 +116,8 @@ export interface HomeViewProps {
   notes: readonly NoteEntry[];
   onCloseDay: () => void;
   onFocusTask?: (taskId: string) => void;
-  onNavigate: (tab: Tab) => void;
+  onNavigate: (tab: Tab, targetId?: string) => void;
+  onOpenTodayNote: () => void;
   onOpenMorningPlan: () => void;
   tasks: readonly Task[];
 }
@@ -120,6 +126,8 @@ export interface TodayViewProps {
   dailyRecord?: DailyRecord;
   dayKey: string;
   guideAnchor?: boolean;
+  requestCapture: boolean;
+  onRequestHandled: () => void;
   onAddTask: (task: NewTaskInput) => void;
   onChangeTaskLane: (taskId: string, lane: TaskLane) => void;
   onDeleteTask: (taskId: string) => void;
@@ -139,6 +147,9 @@ export interface HabitsViewProps {
 }
 
 export interface FocusViewProps {
+  saveLabel: string;
+  lastSessionId: string | null;
+  captureReview: ReactNode;
   dayKey: string;
   dayClosed: boolean;
   onAddDistraction: (distraction: string) => void;
@@ -155,8 +166,12 @@ export interface FocusViewProps {
 }
 
 export interface NotesViewProps {
+  todayKey: string;
+  saveLabel: string;
+  closingNote?: string;
+  saveError?: string;
   notes: readonly NoteEntry[];
-  onApplyTemplate: (dayKey: string, templateId: NoteTemplateId) => void;
+  onApplyTemplate: (dayKey: string, templateId: NoteTemplateId) => number | null;
   onChangeContent: (dayKey: string, content: string) => void;
   onSelectDay: (dayKey: string) => void;
   selectedDayKey: string;
@@ -213,15 +228,6 @@ function logValueFor(habitLogs: readonly HabitLog[], habitId: string, dayKey: st
   ), 0);
 }
 
-function meaningfulMarkdown(value: string) {
-  if (/^#{1,6}\s+today\s*$/i.test(value.trim())) return '';
-  return value
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/[#*_`>\[\]()-]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
 function taskLaneCopy(copy: NookCopy, lane: TaskLane) {
   return copy.today.lanes[lane] ?? {
     label: copy.today.lanes.fallback,
@@ -256,6 +262,7 @@ function HabitRhythmTree({
   streak,
   streakLabel,
 }: HabitRhythmTreeProps) {
+  const { copy } = useNookI18n();
   const fruitCount = Math.min(HABIT_TREE_FRUITS.length, Math.max(0, streak));
   const complete = fruitCount === HABIT_TREE_FRUITS.length;
 
@@ -301,6 +308,9 @@ function HabitRhythmTree({
         <span className="v3-rhythm-tree__copy">
           <strong>{habitLabel}</strong>
           <span>{streakLabel}</span>
+          <span className="nook-check-state">{checkedToday && <Check {...inlineIcon} />}
+            {checkedToday ? copy.habits.marked : copy.habits.mark}
+          </span>
         </span>
       </button>
     </li>
@@ -339,6 +349,7 @@ export function HomeView({
   onCloseDay,
   onFocusTask,
   onNavigate,
+  onOpenTodayNote,
   onOpenMorningPlan,
   tasks,
 }: HomeViewProps) {
@@ -363,7 +374,9 @@ export function HomeView({
   useEffect(() => {
     if (!guideNextMove) return;
     const frame = window.requestAnimationFrame(() => {
-      nextMoveActionRef.current?.scrollIntoView({ block: 'center' });
+      const button = nextMoveActionRef.current;
+      button?.focus({ preventScroll: true });
+      button?.scrollIntoView({ block: 'nearest' });
     });
     return () => window.cancelAnimationFrame(frame);
   }, [guideNextMove]);
@@ -408,7 +421,7 @@ export function HomeView({
       id: 'close',
       label: copy.home.arc.stages.close,
       actionLabel: hasReflection ? copy.home.arc.actions.closed : copy.home.arc.actions.close,
-      action: hasReflection ? () => onNavigate('notes' as Tab) : onCloseDay,
+      action: hasReflection ? onOpenTodayNote : onCloseDay,
       complete: hasReflection,
       detail: todayRecord?.closedAt ? copy.home.dayClosed : copy.home.arc.noClosingNote,
     },
@@ -416,7 +429,7 @@ export function HomeView({
   const firstOpenStage = arcFacts.findIndex((stage) => !stage.complete);
   const arcStages = arcFacts.map((stage, index) => ({
     ...stage,
-    state: (stage.complete ? 'complete' : index === firstOpenStage ? 'current' : 'waiting') as DayArcState,
+    state: (stage.complete ? 'complete' : !hasReflection && index === firstOpenStage ? 'current' : 'waiting') as DayArcState,
   }));
 
   let quietMoveTitle = copy.home.quietMove.readyToCloseTitle;
@@ -428,7 +441,7 @@ export function HomeView({
     quietMoveTitle = copy.home.quietMove.closedTitle;
     quietMoveDetail = copy.home.quietMove.closedDetail;
     quietMoveAction = copy.home.quietMove.openNoteAction;
-    handleQuietMove = () => onNavigate('notes' as Tab);
+    handleQuietMove = onOpenTodayNote;
   } else if (!hasMorningPlan) {
     quietMoveTitle = copy.home.quietMove.shapeTitle;
     quietMoveDetail = copy.home.quietMove.shapeDetail;
@@ -491,9 +504,12 @@ export function HomeView({
     notes.filter((note) => weekKeySet.has(note.dayKey) && meaningfulMarkdown(note.content)).map((note) => note.dayKey),
   ).size;
   const daysStillNeeded = Math.max(0, COMPASS_MINIMUM_DAYS - observedDays.size);
+  const range = `${formatDayKey(weekKeys[0], 'compact')} – ${formatDayKey(dayKey, 'compact')}`;
+  const readyToClose = !hasReflection && todayTasks.length > 0 && !pendingTasks.length
+    && habitsCheckedToday === activeHabits.length;
 
   return (
-    <div className="v2-view v2-home-view">
+    <div className="v2-view v2-home-view" data-ready-to-close={readyToClose || undefined}>
       <header className="v2-view-header v2-home-view__header">
         <div className="v2-view-header__copy">
           <p className="v2-view-header__date">{formatDayKey(dayKey)}</p>
@@ -507,7 +523,7 @@ export function HomeView({
           </button>
           <button
             type="button"
-            className="v2-button v2-button--primary"
+            className={hasMorningPlan && !readyToClose && !hasReflection ? 'v2-button v2-button--primary' : 'v2-button v2-button--quiet'}
             onClick={onCloseDay}
             disabled={Boolean(todayRecord?.closedAt)}
           >
@@ -540,6 +556,7 @@ export function HomeView({
                 <button
                   type="button"
                   className="v2-day-arc__step"
+                  data-stage={stage.id}
                   data-state={stage.state}
                   aria-current={stage.state === 'current' ? 'step' : undefined}
                   aria-label={stage.actionLabel}
@@ -585,78 +602,71 @@ export function HomeView({
             type="button"
             className="v2-button v2-button--focus"
             onClick={handleQuietMove}
-            autoFocus={guideNextMove && Boolean(pendingAnchor)}
           >
             {quietMoveAction}
-            <ArrowRight {...actionIcon} />
+            {readyToClose ? <Check {...actionIcon} /> : <ArrowRight {...actionIcon} />}
           </button>
         </section>
       </div>
 
-      <PremiumPreview
-        className="v2-weekly-compass"
-        title={copy.home.compass.title}
-        description={copy.home.compass.description}
-      >
-        {daysStillNeeded > 0 ? (
-          <div className="v2-weekly-compass__waiting" role="status">
-            <Compass {...sectionIcon} />
-            <div>
-              <p className="v2-weekly-compass__waiting-title">
-                {copy.home.compass.revealAfter(daysStillNeeded)}
-              </p>
-              <p className="v2-weekly-compass__waiting-copy">
-                {copy.home.compass.recordedDays(observedDays.size, COMPASS_MINIMUM_DAYS)}
-              </p>
-            </div>
-          </div>
-        ) : (
-          <div className="v2-weekly-compass__facts">
-            <p className="v2-weekly-compass__summary">
-              {copy.home.compass.activeDays(observedDays.size)}
-            </p>
-            <ul className="v2-weekly-compass__measures" aria-label={copy.home.compass.linksLabel}>
-              {[
-                {
-                  label: copy.home.compass.tasksCompleted,
-                  value: formatNumber(weeklyCompletedTasks),
-                  actionLabel: copy.home.compass.actions.tasks,
-                  tab: 'today' as Tab,
-                },
-                {
-                  label: copy.home.compass.focusRecorded,
-                  value: formatMinutes(weeklyFocusMinutes),
-                  actionLabel: copy.home.compass.actions.focus,
-                  tab: 'focus' as Tab,
-                },
-                {
-                  label: copy.home.compass.habitCheckIns,
-                  value: formatNumber(weeklyHabitChecks),
-                  actionLabel: copy.home.compass.actions.habits,
-                  tab: 'habits' as Tab,
-                },
-                {
-                  label: copy.home.compass.noteDays,
-                  value: formatNumber(weeklyNoteDays),
-                  actionLabel: copy.home.compass.actions.notes,
-                  tab: 'notes' as Tab,
-                },
-              ].map((measure) => (
-                <li key={measure.tab}>
-                  <button
-                    type="button"
-                    className="v2-weekly-compass__measure"
-                    aria-label={measure.actionLabel}
-                    onClick={() => onNavigate(measure.tab)}
-                  >
-                    <span className="v2-weekly-compass__measure-label">{measure.label}</span>
-                    <strong className="v2-weekly-compass__measure-value">{measure.value}</strong>
+      <PremiumPreview className="v2-weekly-compass" title={copy.home.compass.title}>
+        <div className="v2-weekly-compass__summary">
+          <span><Compass {...inlineIcon} />{range}</span>
+          {daysStillNeeded > 0 ? (
+            <span role="status">
+              {copy.home.compass.recordedDays(observedDays.size, COMPASS_MINIMUM_DAYS)}
+              {' · '}{copy.home.compass.revealAfter(daysStillNeeded)}
+            </span>
+          ) : <span>{copy.home.compass.activeDays(observedDays.size)}</span>}
+        </div>
+        {daysStillNeeded === 0 && (
+          <ul className="v2-weekly-compass__measures" aria-label={copy.home.compass.linksLabel}>
+            {[
+              {
+                label: copy.home.compass.tasksCompleted,
+                value: formatNumber(weeklyCompletedTasks),
+                actionLabel: copy.home.compass.actions.tasks,
+                tab: 'today' as Tab,
+                targetId: 'v2-today-completed',
+              },
+              {
+                label: copy.home.compass.focusRecorded,
+                value: formatMinutes(weeklyFocusMinutes),
+                actionLabel: copy.home.compass.actions.focus,
+                tab: 'focus' as Tab,
+                targetId: 'v2-focus-history-title',
+              },
+              {
+                label: copy.home.compass.habitCheckIns,
+                value: formatNumber(weeklyHabitChecks),
+                actionLabel: copy.home.compass.actions.habits,
+                tab: 'habits' as Tab,
+                targetId: 'v2-rhythm-title',
+              },
+              {
+                label: copy.home.compass.noteDays,
+                value: formatNumber(weeklyNoteDays),
+                actionLabel: copy.home.compass.actions.notes,
+                tab: 'notes' as Tab,
+                targetId: 'v2-note-archive-title',
+              },
+            ].map((measure) => (
+              <li key={measure.tab}>
+                <button
+                  type="button"
+                  className="v2-weekly-compass__measure"
+                  aria-label={`${measure.label} · ${measure.value}. ${measure.actionLabel}`}
+                  onClick={() => onNavigate(measure.tab, measure.targetId)}
+                >
+                  <span className="v2-weekly-compass__measure-label">
+                    {measure.label}
                     <ArrowRight className="v2-weekly-compass__measure-arrow" {...inlineIcon} />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
+                  </span>
+                  <strong className="v2-weekly-compass__measure-value">{measure.value}</strong>
+                </button>
+              </li>
+            ))}
+          </ul>
         )}
       </PremiumPreview>
     </div>
@@ -667,6 +677,8 @@ export function TodayView({
   dailyRecord,
   dayKey,
   guideAnchor = false,
+  requestCapture,
+  onRequestHandled,
   onAddTask,
   onChangeTaskLane,
   onDeleteTask,
@@ -687,7 +699,13 @@ export function TodayView({
   const captureTitleId = useId();
   const captureDescriptionId = useId();
   const taskTitleRef = useRef<HTMLInputElement>(null);
+  const minutesRef = useRef<HTMLInputElement>(null);
+  const [minutesTouched, setMinutesTouched] = useState(false);
   const [captureOpen, setCaptureOpen] = useState(guideAnchor);
+  function closeCapture() {
+    setCaptureOpen(false);
+    onRequestHandled();
+  }
   const [taskTitle, setTaskTitle] = useState('');
   const [taskCategory, setTaskCategory] = useState('');
   const [taskMinutes, setTaskMinutes] = useState(String(TASK_MINUTES_INPUT.defaultValue));
@@ -698,32 +716,44 @@ export function TodayView({
     () => deriveTaskHistorySuggestions(tasks, dayKey),
     [dayKey, tasks],
   );
+  const displaced = taskLane === 'anchor' ? todayTasks.find((task) => task.lane === 'anchor' && !task.done) : undefined;
   const plannedMinutes = todayTasks.reduce((total, task) => total + Math.max(0, task.minutes), 0);
   const completedMinutes = todayTasks
     .filter((task) => task.done)
     .reduce((total, task) => total + Math.max(0, task.minutes), 0);
   const capacityMinutes = Math.max(0, dailyRecord?.capacityMinutes ?? 0);
   const overCapacityBy = capacityMinutes ? Math.max(0, plannedMinutes - capacityMinutes) : 0;
+  const minutes = Number(taskMinutes);
+  const { minimum, maximum, step } = TASK_MINUTES_INPUT;
+  const validMinutes = minutes >= minimum && minutes <= maximum && minutes % step === 0;
+  const lower = Math.floor(minutes / step) * step;
+  const minutesError = minutesTouched && !validMinutes;
 
   function submitTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const title = taskTitle.trim();
     if (!title) return;
+    if (!validMinutes) {
+      setMinutesTouched(true);
+      minutesRef.current?.focus();
+      return;
+    }
 
     const input = {
       title,
       category: taskCategory.trim(),
-      minutes: normalizeTaskMinutesInput(taskMinutes),
+      minutes,
       lane: taskLane,
     } satisfies NewTaskInput;
     setTaskTitle('');
+    setMinutesTouched(false);
     setTaskMinutes(String(TASK_MINUTES_INPUT.defaultValue));
-    setCaptureOpen(false);
+    closeCapture();
     onAddTask(input);
   }
 
   return (
-    <div className="v2-view v2-today-view">
+    <div className="v2-view v2-today-view" data-empty={todayTasks.length === 0}>
       <header className="v2-view-header">
         <div className="v2-view-header__copy">
           <p className="v2-view-header__date">{formatDayKey(dayKey)}</p>
@@ -738,11 +768,21 @@ export function TodayView({
           <div>
             <h2 id="v2-capacity-title" className="v2-capacity__title">{copy.today.capacity.title}</h2>
             <p className="v2-capacity__status" role="status">
-              {!capacityMinutes && terms.capacityUnset}
+              {capacityMinutes > 0 && plannedMinutes > 0 && (
+                <strong>{plannedMinutes} / {capacityMinutes} {copy.common.units.minuteShort} · </strong>
+              )}
+              {!capacityMinutes && copy.today.unset}
               {capacityMinutes > 0 && overCapacityBy === 0
                 && copy.today.capacity.fits(Math.max(0, capacityMinutes - plannedMinutes))}
               {overCapacityBy > 0 && copy.today.capacity.over(overCapacityBy)}
             </p>
+            {overCapacityBy > 0 && (
+              <button type="button" className="nook-text-action" onClick={() => {
+                const preview = document.getElementById('nook-replan');
+                preview?.focus({ preventScroll: true });
+                preview?.scrollIntoView({ block: 'center' });
+              }}>{copy.today.preview}</button>
+            )}
           </div>
         </div>
         <div className="v2-capacity__control">
@@ -759,16 +799,19 @@ export function TodayView({
             onChange={(event) => onSetCapacity(Math.max(0, Number(event.target.value) || 0))}
           />
         </div>
-        <progress
-          className="v2-capacity__progress"
-          max={Math.max(capacityMinutes, plannedMinutes, 1)}
-          value={Math.min(plannedMinutes, Math.max(capacityMinutes, plannedMinutes, 1))}
-          aria-label={copy.today.capacity.plannedAvailable(
-            formatMinutes(plannedMinutes),
-            formatMinutes(capacityMinutes),
-          )}
-        />
-        <p className="v2-capacity__completed">{copy.today.capacity.completed(formatMinutes(completedMinutes))}</p>
+        {capacityMinutes > 0 && (
+          <div className="nook-time-track" data-over={overCapacityBy > 0}>
+            <progress className="v2-capacity__progress"
+              max={Math.max(capacityMinutes, plannedMinutes)}
+              value={Math.min(plannedMinutes, capacityMinutes)}
+              aria-label={copy.today.capacity.plannedAvailable(formatMinutes(plannedMinutes), formatMinutes(capacityMinutes))}
+            />
+            {overCapacityBy > 0 && (
+              <span aria-hidden="true" style={{ width: `${100 * overCapacityBy / plannedMinutes}%` }} />
+            )}
+          </div>
+        )}
+        <p className="v2-capacity__completed" id="v2-today-completed" tabIndex={-1}>{copy.today.capacity.completed(formatMinutes(completedMinutes))}</p>
       </section>
 
       <div className="v2-task-lanes">
@@ -790,7 +833,7 @@ export function TodayView({
                   </div>
                   <p>{laneCopy.description}</p>
                 </div>
-                <span className="v2-measure">{formatCount(unfinishedCount, terms.open)}</span>
+                {todayTasks.length > 0 && <span className="v2-measure">{formatCount(unfinishedCount, terms.open)}</span>}
               </div>
 
               <div className="v2-task-lane__content">
@@ -814,7 +857,7 @@ export function TodayView({
                         <div className="v2-task-row__body">
                           <p className="v2-task-row__title">{task.title}</p>
                           <p className="v2-task-row__meta">
-                            {task.category || copy.today.capture.categoryPlaceholder} · {formatMinutes(task.minutes)}
+                            {task.category && `${task.category} · `}{formatMinutes(task.minutes)}
                             {task.checklist.length > 0 && ` · ${formatCount(task.checklist.length, terms.checklist)}`}
                           </p>
                         </div>
@@ -855,19 +898,15 @@ export function TodayView({
                     ))}
                   </ul>
                 ) : (
-                  <p className="v2-empty-state">{copy.today.emptyLane}</p>
+                  todayTasks.length > 0 && <p className="v2-empty-state">{copy.today.emptyLane}</p>
                 )}
 
                 {laneHistory.length > 0 && (
-                  <div
-                    className="v3-task-history"
-                    role="group"
-                    aria-labelledby={`v3-task-history-${lane}`}
-                  >
-                    <div className="v3-task-history__heading">
-                      <p id={`v3-task-history-${lane}`}>{copy.today.history.title}</p>
-                      <span>{copy.today.history.description}</span>
-                    </div>
+                  <details className="v3-task-history">
+                    <summary className="v3-task-history__heading">
+                      <strong>{copy.today.history.title} ({laneHistory.length})</strong>
+                      {todayTasks.length > 0 && <span>{copy.today.history.description}</span>}
+                    </summary>
                     <ul className="v3-task-history__list">
                       {laneHistory.map((task) => {
                         const historyMeta = [
@@ -894,7 +933,7 @@ export function TodayView({
                               <ArrowCounterClockwise {...actionIcon} />
                               <span className="v3-task-history__body">
                                 <strong>{task.title}</strong>
-                                <small>{historyMeta}</small>
+                                <small>{historyMeta}{task.placedLane && task.placedLane !== task.lane && ` · ${laneLabel}`}</small>
                               </span>
                               <span className="v3-task-history__action">
                                 {task.alreadyPlaced
@@ -906,7 +945,7 @@ export function TodayView({
                         );
                       })}
                     </ul>
-                  </div>
+                  </details>
                 )}
               </div>
             </section>
@@ -929,13 +968,13 @@ export function TodayView({
       </div>
 
       <DialogFrame
-        open={captureOpen}
+        open={captureOpen || requestCapture}
         titleId={captureTitleId}
         descriptionId={todayTasks.length === 0 ? firstAnchorId : captureDescriptionId}
         closeLabel={copy.today.capture.closeLabel}
         className="v3-task-dialog"
         initialFocusRef={taskTitleRef}
-        onClose={() => setCaptureOpen(false)}
+        onClose={closeCapture}
       >
         <form
           className="v3-task-dialog__form"
@@ -952,7 +991,9 @@ export function TodayView({
               id={todayTasks.length === 0 ? firstAnchorId : captureDescriptionId}
               className="v2-dialog-description"
             >
-              {todayTasks.length === 0
+              {guideAnchor && todayTasks.length === 0
+                ? copy.messages.morningNextAnchor
+                : todayTasks.length === 0
                 ? copy.today.firstAnchor.description
                 : copy.today.capture.description}
             </p>
@@ -977,7 +1018,7 @@ export function TodayView({
               />
             </div>
             <div className="v2-field-group">
-              <label htmlFor={categoryId}>{copy.today.capture.category}</label>
+              <label htmlFor={categoryId}>{copy.today.capture.category} · {copy.today.optional}</label>
               <input
                 id={categoryId}
                 className="v2-field"
@@ -992,6 +1033,7 @@ export function TodayView({
               <label htmlFor={minutesId}>{copy.today.capture.minutes}</label>
               <input
                 id={minutesId}
+                ref={minutesRef}
                 className="v2-field"
                 type="number"
                 min={TASK_MINUTES_INPUT.minimum}
@@ -999,9 +1041,19 @@ export function TodayView({
                 step={TASK_MINUTES_INPUT.step}
                 inputMode="numeric"
                 value={taskMinutes}
+                required
+                aria-invalid={minutesError}
+                aria-describedby={`${minutesId}-hint`}
+                onBlur={() => setMinutesTouched(true)}
                 onChange={(event) => setTaskMinutes(event.target.value)}
               />
             </div>
+            <p id={`${minutesId}-hint`} className="v2-field-hint v3-minutes-hint" data-error={minutesError} aria-live="polite">
+              {minutesError ? copy.today.capture.minutesError : copy.today.capture.minutesHint}
+              {minutesError && lower >= minimum && lower + step <= maximum && (
+                <> {copy.today.capture.minutesNear(lower, lower + step)}</>
+              )}
+            </p>
             <div className="v2-field-group">
               <label htmlFor={laneId}>{copy.today.capture.lane}</label>
               <select
@@ -1017,11 +1069,14 @@ export function TodayView({
             </div>
           </div>
 
+          {displaced && (
+            <p className="nook-anchor-warning" role="status">“{displaced.title}” {copy.today.demote}</p>
+          )}
           <div className="v2-dialog-actions">
             <button
               type="button"
               className="v2-button v2-button--secondary"
-              onClick={() => setCaptureOpen(false)}
+              onClick={closeCapture}
             >
               {copy.common.actions.cancel}
             </button>
@@ -1032,6 +1087,58 @@ export function TodayView({
         </form>
       </DialogFrame>
     </div>
+  );
+}
+
+export function RoutineDesigner({ habits, onUpdate, saveLabel }: {
+  habits: readonly Habit[];
+  onUpdate: (habitId: string, minimum: string) => void;
+  saveLabel: string;
+}) {
+  const { copy } = useNookI18n();
+  const routine = copy.premium.routine;
+  const active = habits.filter((habit) => !habit.archivedAt);
+  const [feedback, setFeedback] = useState<{ id: string; value: string } | null>(null);
+
+  return (
+    <PremiumPreview
+      className="v2-owner-tool v3-habit-routine"
+      title={routine.title}
+      description={active.length ? routine.description : routine.empty}
+    >
+      {active.length > 0 && (
+        <div id="nook-routine" className="v2-routine-designer" tabIndex={-1} role="group" aria-label={routine.description}>
+          {active.map((habit) => {
+            const edited = feedback?.id === habit.id;
+            const restored = edited && !feedback.value;
+            return (
+              <label key={habit.id} className="v2-routine-row">
+                <span>{habit.label}</span>
+                <input
+                  className="v2-field"
+                  key={habit.minimum}
+                  defaultValue={habit.minimum}
+                  maxLength={NOOK_INPUT_LIMITS.habitMinimum}
+                  onInput={() => setFeedback(null)}
+                  onBlur={(event) => {
+                    const field = event.currentTarget;
+                    const value = field.value.trim();
+                    field.value = value || habit.minimum;
+                    if (value === habit.minimum) return;
+                    setFeedback({ id: habit.id, value });
+                    if (value) onUpdate(habit.id, value);
+                  }}
+                  aria-label={routine.minimumFor(habit.label)}
+                />
+                <span className="nook-routine-feedback" role="status">
+                  {restored ? copy.habits.required : edited && feedback.value === habit.minimum ? saveLabel : null}
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      )}
+    </PremiumPreview>
   );
 }
 
@@ -1069,9 +1176,21 @@ export function HabitsView({
           <h1 className="v2-view-header__title">{copy.habits.title}</h1>
           <p className="v2-view-header__description">{copy.habits.description}</p>
         </div>
-        <p className="v2-habits-view__today-count" aria-live="polite">
-          {copy.habits.checkedToday(checkedToday, activeHabits.length)}
-        </p>
+        <div className="nook-habit-actions">
+          <p className="v2-habits-view__today-count" aria-live="polite">
+            {copy.habits.checkedToday(checkedToday, activeHabits.length)}
+          </p>
+          {activeHabits.length > 0 && (
+            <button type="button" className="nook-text-action" onClick={() => {
+              const target = document.getElementById('nook-routine');
+              target?.focus({ preventScroll: true });
+              target?.scrollIntoView({ block: 'start' });
+            }}>
+              {copy.premium.routine.shortcut}
+              <ArrowRight {...inlineIcon} />
+            </button>
+          )}
+        </div>
       </header>
 
       <div className="v3-habit-field">
@@ -1095,6 +1214,7 @@ export function HabitsView({
                 <li key={habit.id} className="v2-habit-row" data-checked={isChecked ? 'true' : 'false'}>
                   <button
                     type="button"
+                    id={`habit-${habit.id}`}
                     className="v2-habit-row__toggle"
                     onClick={() => onToggleToday(habit.id, isChecked ? 0 : 1)}
                     aria-pressed={isChecked}
@@ -1118,15 +1238,22 @@ export function HabitsView({
             })}
           </ul>
         ) : (
-          <p className="v2-empty-state">{copy.habits.empty}</p>
+          <div className="v2-empty-state">
+            {copy.habits.empty}
+            <button type="button" className="nook-text-action" onClick={() => {
+              const input = document.getElementById(habitNameId);
+              input?.focus({ preventScroll: true });
+              input?.scrollIntoView({ block: 'center' });
+            }}>{copy.habits.first}</button>
+          </div>
         )}
         </section>
 
         <section className="v2-rhythm" aria-labelledby="v2-rhythm-title">
         <div className="v2-section-heading">
           <div>
-            <h2 id="v2-rhythm-title" className="v2-section-heading__title">{copy.habits.rhythm.title}</h2>
-            <p className="v2-section-heading__description">{copy.habits.rhythm.description}</p>
+            <h2 id="v2-rhythm-title" tabIndex={-1} className="v2-section-heading__title">{copy.habits.rhythm.title}</h2>
+            {activeHabits.length > 0 && <p className="v2-section-heading__description">{copy.habits.rhythm.description}</p>}
           </div>
         </div>
         {activeHabits.length ? (
@@ -1141,9 +1268,9 @@ export function HabitsView({
                   streak={streak}
                   streakLabel={copy.habits.rhythm.streak(streak)}
                   checkedToday={checkedToday}
-                  actionLabel={checkedToday
+                  actionLabel={`${formatDayKey(dayKey, 'archive')} · ${checkedToday
                     ? copy.habits.uncheckToday(habit.label)
-                    : copy.habits.checkToday(habit.label)}
+                    : copy.habits.checkToday(habit.label)}`}
                   onToggle={() => onToggleToday(habit.id, checkedToday ? 0 : 1)}
                 />
               );
@@ -1159,14 +1286,15 @@ export function HabitsView({
           <Plus {...actionIcon} />
           <div>
             <h2 id="v2-add-habit-title">{copy.habits.add.title}</h2>
-            <p>{copy.habits.add.description}</p>
+            <p>{copy.habits.example}</p>
           </div>
         </div>
         <div className="v2-inline-add__fields">
           <div className="v2-field-group">
-            <label htmlFor={habitNameId}>{copy.habits.add.name}</label>
+            <label htmlFor={habitNameId}>{copy.habits.add.name} *</label>
             <input
               id={habitNameId}
+              required
               className="v2-field"
               value={habitName}
               onChange={(event) => setHabitName(event.target.value)}
@@ -1176,9 +1304,10 @@ export function HabitsView({
             />
           </div>
           <div className="v2-field-group v2-field-group--wide">
-            <label htmlFor={minimumId}>{copy.habits.add.minimum}</label>
+            <label htmlFor={minimumId}>{copy.habits.add.minimum} *</label>
             <input
               id={minimumId}
+              required
               className="v2-field"
               value={minimum}
               onChange={(event) => setMinimum(event.target.value)}
@@ -1198,6 +1327,9 @@ export function HabitsView({
 }
 
 export function FocusView({
+  saveLabel,
+  lastSessionId,
+  captureReview,
   dayKey,
   dayClosed,
   onAddDistraction,
@@ -1212,22 +1344,30 @@ export function FocusView({
   sessions,
   timer,
 }: FocusViewProps) {
-  const { copy, formatDayKey, formatMinutes, formatNumber } = useNookI18n();
+  const { copy, formatDayKey, formatMinutes, formatNumber, formatSessionMinutes } = useNookI18n();
   const intentionId = useId();
   const distractionId = useId();
   const sessionNoteId = useId();
   const timerCardRef = useRef<HTMLElement>(null);
   const [distractionDraft, setDistractionDraft] = useState('');
+  const [historyDay, setHistoryDay] = useState<string | null>(null);
   const historyDays = lastSevenDayKeys(dayKey);
+  const profiles = focusProfiles(copy);
+  const profile = profiles.find((item) => item.minutes === timer.presetMinutes);
+  const lastSession = lastSessionId ? sessions.find((session) => session.id === lastSessionId) : undefined;
+  const completed = sessions.filter((session) => session.status === 'completed' && historyDays.includes(session.dayKey));
+  const selectedDay = historyDay && historyDays.includes(historyDay) ? historyDay : dayKey;
+  const selectedSessions = completed.filter((session) => session.dayKey === selectedDay).reverse();
+  const [added, setAdded] = useState(false);
   const history = historyDays.map((historyDay) => ({
     dayKey: historyDay,
-    minutes: sessions
+    minutes: completed
       .filter((session) => session.dayKey === historyDay)
       .reduce((total, session) => total + Math.max(0, session.actualMinutes), 0),
   }));
   const historyMaximum = Math.max(...history.map((item) => item.minutes), 1);
   const historyTotal = history.reduce((total, item) => total + item.minutes, 0);
-  const completedSessionCount = sessions.filter((session) => historyDays.includes(session.dayKey) && session.actualMinutes > 0).length;
+  const completedSessionCount = completed.length;
   const timerHasProgress = Boolean(timer.startedAt || timer.pausedAt);
   const timerActionLabel = timer.running
     ? copy.focus.timer.pause
@@ -1243,8 +1383,9 @@ export function FocusView({
   function submitDistraction(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const distraction = distractionDraft.trim();
-    if (!distraction) return;
+    if (!distraction || timer.distractions.length >= NOOK_INPUT_LIMITS.distractions) return;
     onAddDistraction(distraction);
+    setAdded(true);
     setDistractionDraft('');
   }
 
@@ -1270,13 +1411,14 @@ export function FocusView({
           <div className="v2-focus-timer__topline">
             <h2 id="v2-focus-timer-title">{copy.focus.timer.title}</h2>
             <div className="v2-focus-presets" aria-label={copy.focus.timer.presetsLabel}>
-              {FOCUS_PRESETS.map((minutes) => (
+              {profiles.map(({ minutes }) => (
                 <button
                   key={minutes}
                   type="button"
                   className="v2-focus-presets__button"
                   data-selected={timer.presetMinutes === minutes ? 'true' : 'false'}
                   aria-pressed={timer.presetMinutes === minutes}
+                  disabled={timerHasProgress}
                   onClick={() => onSetPreset(minutes)}
                 >
                   {formatNumber(minutes)} {copy.common.units.minuteShort}
@@ -1285,6 +1427,8 @@ export function FocusView({
             </div>
           </div>
 
+          {profile && <p className="nook-profile-name" role="status">{copy.focus.mode} · {profile.label}</p>}
+          {timerHasProgress && <p className="v3-duration-lock">{copy.focus.durationLocked} {copy.focus.resetHint}</p>}
           <p
             className="v2-focus-timer__digits"
             aria-label={copy.focus.timer.remaining(formatTimer(timer.remainingSeconds))}
@@ -1338,6 +1482,19 @@ export function FocusView({
               <ArrowCounterClockwise {...actionIcon} />
             </button>
           </div>
+          {lastSession && !timerHasProgress && historyDays.includes(lastSession.dayKey) && (
+            <button type="button" className="nook-last-session" onClick={() => {
+              setHistoryDay(lastSession.dayKey);
+              requestAnimationFrame(() => {
+                const entry = document.getElementById(`session-${lastSession.id}`);
+                entry?.focus({ preventScroll: true });
+                entry?.scrollIntoView({ block: 'center' });
+              });
+            }}>
+              {copy.focus.recorded} {formatSessionMinutes(lastSession.actualMinutes)} · {copy.focus.review}
+              <ArrowRight {...inlineIcon} />
+            </button>
+          )}
           <p className="v2-visually-hidden" role="status" aria-live="polite">
             {copy.focus.timer.status(timerStatus)}
           </p>
@@ -1346,7 +1503,7 @@ export function FocusView({
         <section className="v2-distraction-pad" aria-labelledby="v2-distraction-title">
           <div className="v2-section-heading">
             <div>
-              <h2 id="v2-distraction-title" className="v2-section-heading__title">{copy.focus.distractions.title}</h2>
+              <h2 id="v2-distraction-title" tabIndex={-1} className="v2-section-heading__title">{copy.focus.distractions.title}</h2>
               <p className="v2-section-heading__description">{copy.focus.distractions.description}</p>
             </div>
             <span className="v2-measure">{formatNumber(timer.distractions.length)}</span>
@@ -1358,7 +1515,10 @@ export function FocusView({
                 id={distractionId}
                 className="v2-field"
                 value={distractionDraft}
-                onChange={(event) => setDistractionDraft(event.target.value)}
+                onChange={(event) => {
+                  setAdded(false);
+                  setDistractionDraft(event.target.value);
+                }}
                 maxLength={NOOK_INPUT_LIMITS.distraction}
                 placeholder={copy.focus.distractions.placeholder}
                 autoComplete="off"
@@ -1366,13 +1526,15 @@ export function FocusView({
               <button
                 type="submit"
                 className="v2-icon-button"
-                disabled={!distractionDraft.trim()}
+                disabled={!distractionDraft.trim() || timer.distractions.length >= NOOK_INPUT_LIMITS.distractions}
                 aria-label={copy.focus.distractions.add}
               >
                 <Plus {...actionIcon} />
               </button>
             </div>
           </form>
+          {added && timer.distractions.length > 0 && <p className="nook-captured" role="status">{copy.focus.added}</p>}
+          {timer.distractions.length >= NOOK_INPUT_LIMITS.distractions && <p role="status">{copy.focus.captures.limit}</p>}
           {timer.distractions.length ? (
             <ul className="v2-distraction-list">
               {timer.distractions.map((distraction, index) => (
@@ -1382,7 +1544,10 @@ export function FocusView({
                     <button
                       type="button"
                       className="v2-icon-button"
-                      onClick={() => onRemoveDistraction(index)}
+                      onClick={() => {
+                        setAdded(false);
+                        onRemoveDistraction(index);
+                      }}
                       aria-label={copy.focus.distractions.remove(distraction)}
                     >
                       <Trash {...actionIcon} />
@@ -1394,6 +1559,7 @@ export function FocusView({
           ) : (
             <p className="v2-empty-state">{copy.focus.distractions.empty}</p>
           )}
+          {captureReview}
         </section>
 
         <section className="v2-session-note" aria-labelledby="v2-session-note-title">
@@ -1413,41 +1579,60 @@ export function FocusView({
             placeholder={copy.focus.sessionNote.placeholder}
             spellCheck
           />
+          <p className="nook-session-save">{saveLabel}</p>
         </section>
 
         <section className="v2-focus-history" aria-labelledby="v2-focus-history-title">
           <div className="v2-section-heading">
             <div>
-              <h2 id="v2-focus-history-title" className="v2-section-heading__title">{copy.focus.history.title}</h2>
+              <h2 id="v2-focus-history-title" tabIndex={-1} className="v2-section-heading__title">{copy.focus.history.title}</h2>
               <p className="v2-section-heading__description">{copy.focus.history.description}</p>
             </div>
             <span className="v2-measure">
-              {historyTotal ? formatMinutes(historyTotal) : copy.focus.history.noSessions}
+              {completedSessionCount ? formatSessionMinutes(historyTotal) : copy.focus.history.noSessions}
             </span>
           </div>
-          {historyTotal > 0 ? (
+          {completedSessionCount > 0 ? (
             <>
               <ol className="v2-focus-history__chart" aria-label={copy.focus.history.chartLabel}>
                 {history.map((item) => (
                   <li key={item.dayKey} data-today={item.dayKey === dayKey ? 'true' : 'false'}>
-                    <meter
-                      className="v2-focus-history__meter"
-                      min={0}
-                      max={historyMaximum}
-                      value={item.minutes}
+                    <button type="button" className="nook-day-button"
                       aria-label={copy.focus.history.dayMinutes(
-                        formatDayKey(item.dayKey, 'archive'),
-                        formatMinutes(item.minutes),
+                        formatDayKey(item.dayKey, 'archive'), item.minutes ? formatSessionMinutes(item.minutes) : formatMinutes(0),
                       )}
-                    />
-                    <span className="v2-focus-history__value">{formatNumber(item.minutes)}</span>
-                    <span className="v2-focus-history__day">{formatDayKey(item.dayKey, 'weekdayShort')}</span>
+                      aria-pressed={selectedDay === item.dayKey}
+                      onClick={() => setHistoryDay(item.dayKey)}
+                    >
+                      <meter
+                        className="v2-focus-history__meter"
+                        min={0}
+                        max={historyMaximum}
+                        value={item.minutes}
+                        aria-label={copy.focus.history.dayMinutes(
+                          formatDayKey(item.dayKey, 'archive'),
+                          formatMinutes(item.minutes),
+                        )}
+                      />
+                      <span className="v2-focus-history__value">{item.minutes > 0 && item.minutes < 1 ? '<1' : formatNumber(Math.round(item.minutes))}</span>
+                      <span className="v2-focus-history__day">{formatDayKey(item.dayKey, 'weekdayShort')}</span>
+                    </button>
                   </li>
                 ))}
               </ol>
               <p className="v2-focus-history__summary">
                 {copy.focus.history.completed(completedSessionCount)}
               </p>
+              <section className="nook-sessions" aria-live="polite">
+                <h3>{formatDayKey(selectedDay, 'archive')}</h3>
+                {selectedSessions.length ? selectedSessions.map((session) => (
+                  <article key={session.id} tabIndex={-1} id={`session-${session.id}`}>
+                    <strong>{session.intention || copy.focus.room.intentionFallback}</strong>
+                    <span>{formatSessionMinutes(session.actualMinutes)}</span>
+                    {session.sessionNote && <p>{session.sessionNote}</p>}
+                  </article>
+                )) : <p>{copy.focus.none}</p>}
+              </section>
             </>
           ) : (
             <div className="v2-empty-state v2-empty-state--history">
@@ -1461,11 +1646,51 @@ export function FocusView({
   );
 }
 
-export function NotesView({ notes, onApplyTemplate, onChangeContent, onSelectDay, selectedDayKey }: NotesViewProps) {
+export function NotesView({ closingNote, saveError, saveLabel, todayKey, notes, onApplyTemplate, onChangeContent, onSelectDay, selectedDayKey }: NotesViewProps) {
   const { copy, formatDayKey, locale } = useNookI18n();
   const dateId = useId();
   const searchId = useId();
   const [query, setQuery] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
+  const editorRef = useRef<HTMLTextAreaElement>(null);
+  const archiveRef = useRef<HTMLUListElement>(null);
+  const lastArchiveScroll = useRef(0);
+  const writtenDays = notes.filter((note) => meaningfulMarkdown(note.content)).length;
+  const targetDate = formatDayKey(selectedDayKey, 'archive');
+  function jump(target: HTMLElement | null) {
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'start' });
+  }
+  function openArchive() {
+    jump(document.getElementById('v2-note-archive-title'));
+    if (archiveRef.current) archiveRef.current.scrollTop = lastArchiveScroll.current;
+  }
+  function selectNote(key: string) {
+    lastArchiveScroll.current = archiveRef.current?.scrollTop ?? 0;
+    onSelectDay(key);
+    if (window.matchMedia('(max-width: 980px)').matches) {
+      requestAnimationFrame(() => jump(document.getElementById('v2-note-editor-title')));
+    }
+  }
+  function insertTemplate(id: NoteTemplateId) {
+    const start = onApplyTemplate(selectedDayKey, id);
+    if (start === null) return;
+    requestAnimationFrame(() => {
+      const field = editorRef.current;
+      if (!field) return;
+      field.focus({ preventScroll: true });
+      field.setSelectionRange(start, start);
+      // Measure wrapped lines before the insertion without changing the live draft.
+      const measure = field.cloneNode(false) as HTMLTextAreaElement;
+      measure.removeAttribute('id');
+      measure.style.cssText = `position:absolute;visibility:hidden;min-height:0;height:0;width:${field.offsetWidth}px`;
+      measure.value = field.value.slice(0, start);
+      field.after(measure);
+      field.scrollTop = Math.max(0, measure.scrollHeight - field.clientHeight / 3);
+      measure.remove();
+      field.scrollIntoView({ block: 'center' });
+    });
+  }
   const selectedNote = notes.find((note) => note.dayKey === selectedDayKey);
   const selectedContent = selectedNote?.content ?? '';
   const normalizedQuery = query.trim().toLocaleLowerCase(locale);
@@ -1475,28 +1700,30 @@ export function NotesView({ notes, onApplyTemplate, onChangeContent, onSelectDay
       .filter((note) => (
         !normalizedQuery
         || note.dayKey.includes(normalizedQuery)
+      || formatDayKey(note.dayKey, 'archive').toLocaleLowerCase(locale).includes(normalizedQuery)
+      || formatDayKey(note.dayKey).toLocaleLowerCase(locale).includes(normalizedQuery)
         || note.content.toLocaleLowerCase(locale).includes(normalizedQuery)
       ))
-  ), [locale, normalizedQuery, notes]);
+  ), [formatDayKey, locale, normalizedQuery, notes]);
   const noteTemplates = [
     {
       id: 'morning-plan' as const,
       label: copy.notes.templates.morningPlan.label,
-      description: copy.notes.templates.morningPlan.description,
+      description: copy.notes.morningHint,
       icon: SunHorizon,
       tone: 'peach' as const,
     },
     {
       id: 'close-day' as const,
       label: copy.notes.templates.closeDay.label,
-      description: copy.notes.templates.closeDay.description,
+      description: closingNote?.trim() ? copy.notes.closingHint : copy.notes.openHint,
       icon: MoonStars,
       tone: 'lavender' as const,
     },
     {
       id: 'weekly-reflection' as const,
       label: copy.notes.templates.weeklyReflection.label,
-      description: copy.notes.templates.weeklyReflection.description,
+      description: copy.notes.templates.weeklyReflection.description(targetDate),
       icon: CalendarDots,
       tone: 'lime' as const,
     },
@@ -1525,6 +1752,9 @@ export function NotesView({ notes, onApplyTemplate, onChangeContent, onSelectDay
             value={selectedDayKey}
             onChange={(event) => event.target.value && onSelectDay(event.target.value)}
           />
+          <button type="button" className="v2-button v2-button--secondary" onClick={() => selectNote(todayKey)}>
+            {copy.notes.today}
+          </button>
         </div>
       </header>
 
@@ -1532,17 +1762,31 @@ export function NotesView({ notes, onApplyTemplate, onChangeContent, onSelectDay
         <section className="v2-note-editor" aria-labelledby="v2-note-editor-title">
           <div className="v2-note-editor__toolbar">
             <div>
-              <h2 id="v2-note-editor-title">{formatDayKey(selectedDayKey, 'archive')}</h2>
-              <p>{copy.common.units.words(countWords(selectedContent))}</p>
+              <h2 id="v2-note-editor-title" tabIndex={-1}>{targetDate}</h2>
+              <p>{selectedDayKey === todayKey && !meaningfulMarkdown(selectedContent)
+                ? copy.notes.emptyToday : copy.common.units.words(countWords(selectedContent))}</p>
             </div>
             <span className="v2-local-label">
-              <NotePencil {...inlineIcon} /> {copy.notes.localNote}
+              <NotePencil {...inlineIcon} /> {saveError ? copy.notes.unsaved : copy.notes.localNote}
             </span>
           </div>
+          <div className="nook-paper-tools">
+            <button type="button" onClick={openArchive}><Archive {...inlineIcon} />{copy.notes.archive.title}</button>
+            <button type="button" onClick={() => jump(document.getElementById('nook-template-target'))}>
+              <Plus {...inlineIcon} />{copy.notes.insert}
+            </button>
+          </div>
+          {closingNote?.trim() && (
+            <aside className="v3-reflection">
+              <strong>{copy.notes.reflection}</strong>
+              <p>{closingNote}</p>
+            </aside>
+          )}
           <label className="v2-visually-hidden" htmlFor={`${dateId}-editor`}>
             {copy.notes.dailyNote(formatDayKey(selectedDayKey, 'archive'))}
           </label>
           <textarea
+            ref={editorRef}
             id={`${dateId}-editor`}
             className="v2-field v2-note-editor__textarea"
             value={selectedContent}
@@ -1551,14 +1795,16 @@ export function NotesView({ notes, onApplyTemplate, onChangeContent, onSelectDay
             placeholder={copy.notes.placeholder}
             spellCheck
           />
-          <p className="v2-note-editor__save-note" role="status">{copy.notes.saveNote}</p>
+          <p className="v2-note-editor__save-note" data-error={Boolean(saveError)} role="status">
+            {saveLabel}
+          </p>
         </section>
 
         <aside className="v2-note-archive" aria-labelledby="v2-note-archive-title">
           <div className="v2-section-heading">
             <div>
-              <h2 id="v2-note-archive-title" className="v2-section-heading__title">{copy.notes.archive.title}</h2>
-              <p className="v2-section-heading__description">{copy.notes.archive.datedNotes(notes.length)}</p>
+              <h2 id="v2-note-archive-title" tabIndex={-1} className="v2-section-heading__title">{copy.notes.archive.title}</h2>
+              <p className="v2-section-heading__description">{copy.notes.written} · {writtenDays}</p>
             </div>
             <Archive {...sectionIcon} />
           </div>
@@ -1566,6 +1812,7 @@ export function NotesView({ notes, onApplyTemplate, onChangeContent, onSelectDay
             <MagnifyingGlass {...actionIcon} />
             <label className="v2-visually-hidden" htmlFor={searchId}>{copy.notes.archive.searchLabel}</label>
             <input
+              ref={searchRef}
               id={searchId}
               className="v2-field"
               type="search"
@@ -1575,10 +1822,24 @@ export function NotesView({ notes, onApplyTemplate, onChangeContent, onSelectDay
               placeholder={copy.notes.archive.searchPlaceholder}
             />
           </div>
+          {normalizedQuery && (
+            <div className="nook-query">
+              <span role="status">{archive.length
+                ? `${copy.notes.matches} · ${archive.length}`
+                : `${copy.notes.notFound} “${query.trim()}”`}</span>
+              <button type="button" className="nook-text-action" onClick={() => {
+                setQuery('');
+                lastArchiveScroll.current = 0;
+                searchRef.current?.focus();
+              }}>{copy.notes.clear}</button>
+            </div>
+          )}
           {archive.length ? (
-            <ul className="v2-note-archive__list">
+            <ul className="v2-note-archive__list" ref={archiveRef}>
               {archive.map((note) => {
-                const preview = meaningfulMarkdown(note.content);
+                const index = normalizedQuery ? note.content.toLocaleLowerCase(locale).indexOf(normalizedQuery) : -1;
+                const preview = index < 0 ? meaningfulMarkdown(note.content)
+                  : `${index > 12 ? '…' : ''}${note.content.slice(Math.max(0, index - 12), index + normalizedQuery.length + 60)}`;
                 return (
                   <li key={note.dayKey}>
                     <button
@@ -1586,10 +1847,10 @@ export function NotesView({ notes, onApplyTemplate, onChangeContent, onSelectDay
                       className="v2-note-archive__item"
                       data-selected={note.dayKey === selectedDayKey ? 'true' : 'false'}
                       aria-pressed={note.dayKey === selectedDayKey}
-                      onClick={() => onSelectDay(note.dayKey)}
+                      onClick={() => selectNote(note.dayKey)}
                     >
                       <span className="v2-note-archive__date">{formatDayKey(note.dayKey, 'archive')}</span>
-                      <span className="v2-note-archive__preview">{preview || copy.notes.archive.emptyNote}</span>
+                      <span className="v2-note-archive__preview">{preview || (note.dayKey === todayKey ? copy.notes.emptyToday : copy.notes.archive.emptyNote)}</span>
                       <span className="v2-note-archive__words">
                         {copy.common.units.words(countWords(note.content))}
                       </span>
@@ -1598,10 +1859,8 @@ export function NotesView({ notes, onApplyTemplate, onChangeContent, onSelectDay
                 );
               })}
             </ul>
-          ) : (
-            <p className="v2-empty-state" role="status">
-              {notes.length ? copy.notes.archive.noMatch : copy.notes.archive.empty}
-            </p>
+          ) : !normalizedQuery && (
+            <p className="v2-empty-state" role="status">{copy.notes.archive.empty}</p>
           )}
         </aside>
       </div>
@@ -1611,6 +1870,7 @@ export function NotesView({ notes, onApplyTemplate, onChangeContent, onSelectDay
         title={copy.notes.templates.title}
         description={copy.notes.templates.description}
       >
+        <p id="nook-template-target" tabIndex={-1}>{copy.notes.append} <strong>{targetDate}</strong></p>
         <div className="v2-note-templates__list">
           {noteTemplates.map((template) => {
             const TemplateIcon = template.icon;
@@ -1620,7 +1880,7 @@ export function NotesView({ notes, onApplyTemplate, onChangeContent, onSelectDay
                 type="button"
                 className="v2-note-template"
                 data-tone={template.tone}
-                onClick={() => onApplyTemplate(selectedDayKey, template.id)}
+                onClick={() => insertTemplate(template.id)}
               >
                 <span className="v2-note-template__icon" aria-hidden="true">
                   <TemplateIcon {...sectionIcon} />
@@ -1628,6 +1888,13 @@ export function NotesView({ notes, onApplyTemplate, onChangeContent, onSelectDay
                 <span className="v2-note-template__copy">
                   <strong>{template.label}</strong>
                   <span>{template.description}</span>
+                  {template.id === 'weekly-reflection' && (
+                    <span className="nook-week-preview">
+                      {copy.notes.templates.weeklyReflection.content.split('\n').filter((line) => line.startsWith('**')).map((line) => (
+                        <span key={line}>{line.slice(2, -2)}</span>
+                      ))}
+                    </span>
+                  )}
                 </span>
                 <ArrowRight className="v2-note-template__arrow" {...inlineIcon} />
               </button>

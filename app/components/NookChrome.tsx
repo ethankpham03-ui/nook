@@ -33,7 +33,7 @@ import { createPortal } from 'react-dom';
 import { NOOK_ICON } from '../lib/brand';
 import { useNookI18n } from '../lib/i18n';
 import { actionIcon, sectionIcon } from '../lib/ui-icons';
-import type { DailyRecord, Language, Tab } from '../lib/nook-state';
+import { parseBackup, type DailyRecord, type Language, type NookSnapshot, type Tab } from '../lib/nook-state';
 
 export type RitualEnergy = NonNullable<DailyRecord['energy']>;
 
@@ -115,6 +115,17 @@ export function NookHeader({
 }: NookHeaderProps) {
   const { copy } = useNookI18n();
   const currentLabel = copy.nav.labels[activeTab];
+  const themeAction = isDark ? copy.nav.useLightTheme : copy.nav.useDarkTheme;
+  const [showThemeTip, setShowThemeTip] = useState(false);
+
+  useEffect(() => {
+    if (!showThemeTip) return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setShowThemeTip(false);
+    };
+    document.addEventListener('keydown', dismiss);
+    return () => document.removeEventListener('keydown', dismiss);
+  }, [showThemeTip]);
 
   return (
     <header className="v2-header">
@@ -141,17 +152,25 @@ export function NookHeader({
       </p>
 
       <div className="v2-header-actions" role="group" aria-label={copy.nav.appControls}>
-        <button
-          className="v2-icon-button"
-          type="button"
-          onClick={onToggleTheme}
-          aria-label={isDark ? copy.nav.useLightTheme : copy.nav.useDarkTheme}
-          aria-pressed={isDark}
+        <div
+          className="nook-theme"
+          onPointerEnter={(event) => { if (event.pointerType === 'mouse') setShowThemeTip(true); }}
+          onPointerLeave={(event) => {
+            if (!event.currentTarget.matches(':focus-within')) setShowThemeTip(false);
+          }}
         >
-          {isDark
-            ? <Sun {...actionIcon} />
-            : <Moon {...actionIcon} />}
-        </button>
+          <button
+            className="v2-icon-button"
+            type="button"
+            onClick={() => { setShowThemeTip(false); onToggleTheme(); }}
+            aria-label={themeAction}
+            onFocus={(event) => setShowThemeTip(event.currentTarget.matches(':focus-visible'))}
+            onBlur={() => setShowThemeTip(false)}
+          >
+            {isDark ? <Sun {...actionIcon} /> : <Moon {...actionIcon} />}
+          </button>
+          {showThemeTip && <span className="nook-theme-tip" aria-hidden="true">{themeAction}</span>}
+        </div>
         <button
           id="nook-settings-trigger"
           className="v2-icon-button"
@@ -502,8 +521,9 @@ export function MorningPlanDialog({
 }: MorningPlanDialogProps) {
   const headingId = useId();
   const descriptionId = useId();
-  const { copy } = useNookI18n();
+  const { copy, locale } = useNookI18n();
   const dialogCopy = copy.dialogs.morning;
+  const [minutes, setMinutes] = useState(initialCapacity(record));
 
   function submitMorningPlan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -549,12 +569,17 @@ export function MorningPlanDialog({
               max={1440}
               step={15}
               defaultValue={initialCapacity(record)}
+              onChange={(event) => setMinutes(Number(event.currentTarget.value))}
               inputMode="numeric"
               required
             />
             <span className="v2-number-suffix" aria-hidden="true">{dialogCopy.minutes}</span>
           </span>
-          <span className="v2-field-hint">{dialogCopy.hint}</span>
+          <span className="v2-field-hint" aria-live="polite">
+            {minutes > 0
+              ? `${minutes} ${dialogCopy.minutes} ≈ ${new Intl.NumberFormat(locale, { style: 'unit', unit: 'hour', unitDisplay: 'long', maximumFractionDigits: 2 }).format(minutes / 60)}`
+              : copy.today.unset} · {dialogCopy.hint}
+          </span>
         </label>
 
         <div className="v2-dialog-actions">
@@ -642,22 +667,24 @@ export function CloseDayDialog({
 }
 
 export type BackupDialogProps = {
+  backupName: string;
+  onQuick: () => void;
   language: Language;
-  open: boolean;
   onClose: () => void;
   onExport: () => void;
-  onImportFile: (file: File) => void | Promise<void>;
+  onImport: (snapshot: NookSnapshot, fileName: string) => void;
   onLanguageChange: (language: Language) => void;
   onReplayOnboarding: () => void;
   onReset: () => void;
 };
 
 export function BackupDialog({
+  backupName,
+  onQuick,
   language,
-  open,
   onClose,
   onExport,
-  onImportFile,
+  onImport,
   onLanguageChange,
   onReplayOnboarding,
   onReset,
@@ -671,15 +698,37 @@ export function BackupDialog({
   const { copy } = useNookI18n();
   const dialogCopy = copy.dialogs.backup;
 
-  function importFile(event: ChangeEvent<HTMLInputElement>) {
+  function jumpTo(id: string) {
+    const target = document.getElementById(id);
+    target?.focus({ preventScroll: true });
+    const contents = target?.closest('.nook-settings-scroll');
+    if (target && contents) {
+      const heading = target.closest('.v3-settings__section-heading, .v3-settings__backup-heading') ?? target;
+      contents.scrollTop += heading.getBoundingClientRect().top - contents.getBoundingClientRect().top - 16;
+    }
+  }
+
+  const request = useRef(0);
+  const [feedback, setFeedback] = useState<'invalid' | 'exported' | null>(null);
+  useEffect(() => () => { request.current++; }, []);
+
+  async function importFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
-    if (file) void onImportFile(file);
+    if (!file) return;
     event.currentTarget.value = '';
+    const id = ++request.current;
+    setFeedback(null);
+    try {
+      const imported = parseBackup(await file.text(), { now: new Date() });
+      if (id === request.current) onImport(imported, file.name);
+    } catch {
+      if (id === request.current) setFeedback('invalid');
+    }
   }
 
   return (
     <DialogFrame
-      open={open}
+      open
       titleId={headingId}
       descriptionId={descriptionId}
       closeLabel={dialogCopy.closeLabel}
@@ -687,125 +736,142 @@ export function BackupDialog({
       onClose={onClose}
     >
       <div className="v2-dialog-heading">
-        <p className="v2-dialog-kicker">{dialogCopy.settingsKicker}</p>
         <h2 className="v2-dialog-title" id={headingId}>{dialogCopy.settingsTitle}</h2>
-        <p className="v2-dialog-description" id={descriptionId}>
-          {dialogCopy.settingsDescription}
-        </p>
+        <nav className="nook-settings-nav" aria-label={dialogCopy.settingsKicker}>
+          <button type="button" onClick={() => jumpTo(languageHeadingId)}>{dialogCopy.languageTitle}</button>
+          <button type="button" onClick={() => jumpTo(replayHeadingId)}>{dialogCopy.guide}</button>
+          <button type="button" onClick={() => jumpTo(backupHeadingId)}>{dialogCopy.jump}</button>
+        </nav>
       </div>
-
-      <section className="v3-settings__section" aria-labelledby={languageHeadingId}>
-        <div className="v3-settings__section-heading">
-          <span className="v3-settings__section-icon" aria-hidden="true">
-            <GlobeHemisphereWest {...sectionIcon} />
-          </span>
-          <div className="v3-settings__section-copy">
-            <h3 id={languageHeadingId}>{dialogCopy.languageTitle}</h3>
-            <p id={languageDescriptionId}>{dialogCopy.languageDescription}</p>
-          </div>
-        </div>
-        <div
-          className="v3-settings__language-options"
-          role="group"
-          aria-labelledby={languageHeadingId}
-          aria-describedby={languageDescriptionId}
-        >
-          <button
-            className="v3-settings__language-option"
-            type="button"
-            aria-pressed={language === 'en'}
-            data-active={language === 'en' ? 'true' : 'false'}
-            lang="en"
-            onClick={() => onLanguageChange('en')}
-          >
-            <span aria-hidden="true">EN</span>
-            <strong>{copy.onboarding.languageNames.en}</strong>
-          </button>
-          <button
-            className="v3-settings__language-option"
-            type="button"
-            aria-pressed={language === 'vi'}
-            data-active={language === 'vi' ? 'true' : 'false'}
-            lang="vi"
-            onClick={() => onLanguageChange('vi')}
-          >
-            <span aria-hidden="true">VI</span>
-            <strong>{copy.onboarding.languageNames.vi}</strong>
-          </button>
-        </div>
-      </section>
-
-      <section className="v3-settings__replay" aria-labelledby={replayHeadingId}>
-        <div className="v3-settings__section-heading">
-          <span className="v3-settings__section-icon" aria-hidden="true">
-            <ArrowCounterClockwise {...sectionIcon} />
-          </span>
-          <div className="v3-settings__section-copy">
-            <h3 id={replayHeadingId}>{dialogCopy.replayTitle}</h3>
-            <p>{dialogCopy.replayDescription}</p>
-          </div>
-        </div>
-        <button
-          className="v2-button-secondary v3-settings__replay-action"
-          type="button"
-          onClick={onReplayOnboarding}
-        >
-          {dialogCopy.replayAction}
+      <div className="nook-settings-scroll">
+        <p className="v2-visually-hidden" id={descriptionId}>{dialogCopy.settingsDescription}</p>
+        <button className="v2-button v2-button--secondary" type="button" onClick={onQuick}>
+          {copy.dialogs.quickActions.kicker} <kbd>Ctrl / ⌘ K</kbd>
         </button>
-      </section>
-
-      <section className="v3-settings__backup" aria-labelledby={backupHeadingId}>
-        <div className="v3-settings__backup-heading">
-          <p className="v2-dialog-kicker">{dialogCopy.kicker}</p>
-          <h3 id={backupHeadingId}>{dialogCopy.title}</h3>
-          <p>{dialogCopy.description}</p>
-        </div>
-
-        <div className="v2-privacy-note">
-          <ShieldCheck {...sectionIcon} />
-          <p>{dialogCopy.privacyNote}</p>
-        </div>
-
-        <div className="v2-backup-actions">
-          <button className="v2-backup-action" type="button" onClick={onExport}>
-            <span className="v2-backup-action-icon" aria-hidden="true">
-              <DownloadSimple {...sectionIcon} />
+        <section className="v3-settings__section" aria-labelledby={languageHeadingId}>
+          <div className="v3-settings__section-heading">
+            <span className="v3-settings__section-icon" aria-hidden="true">
+              <GlobeHemisphereWest {...sectionIcon} />
             </span>
-            <span className="v2-backup-action-copy">
-              <strong>{dialogCopy.exportTitle}</strong>
-              <span>{dialogCopy.exportDescription}</span>
-            </span>
-          </button>
-
-          <label className="v2-backup-action" htmlFor={`${headingId}-import`}>
-            <span className="v2-backup-action-icon" aria-hidden="true">
-              <UploadSimple {...sectionIcon} />
-            </span>
-            <span className="v2-backup-action-copy">
-              <strong>{dialogCopy.importTitle}</strong>
-              <span>{dialogCopy.importDescription}</span>
-            </span>
-            <input
-              className="v2-file-input"
-              id={`${headingId}-import`}
-              type="file"
-              accept=".json,application/json"
-              onChange={importFile}
-            />
-          </label>
-        </div>
-
-        <div className="v2-reset-zone">
-          <div className="v2-reset-copy">
-            <strong>{dialogCopy.resetTitle}</strong>
-            <span>{dialogCopy.resetDescription}</span>
+            <div className="v3-settings__section-copy">
+              <h3 tabIndex={-1} id={languageHeadingId}>{dialogCopy.languageTitle}</h3>
+              <p id={languageDescriptionId}>{dialogCopy.languageDescription}</p>
+            </div>
           </div>
-          <button className="v2-button-danger" type="button" onClick={onReset}>
-            <Trash {...actionIcon} />
-            {dialogCopy.resetAction}
+          <div
+            className="v3-settings__language-options"
+            role="group"
+            aria-labelledby={languageHeadingId}
+            aria-describedby={languageDescriptionId}
+          >
+            <button
+              className="v3-settings__language-option"
+              type="button"
+              aria-pressed={language === 'en'}
+              data-active={language === 'en' ? 'true' : 'false'}
+              lang="en"
+              onClick={() => onLanguageChange('en')}
+            >
+              <span aria-hidden="true">EN</span>
+              <strong>{copy.onboarding.languageNames.en}</strong>
+            </button>
+            <button
+              className="v3-settings__language-option"
+              type="button"
+              aria-pressed={language === 'vi'}
+              data-active={language === 'vi' ? 'true' : 'false'}
+              lang="vi"
+              onClick={() => onLanguageChange('vi')}
+            >
+              <span aria-hidden="true">VI</span>
+              <strong>{copy.onboarding.languageNames.vi}</strong>
+            </button>
+          </div>
+        </section>
+
+        <section className="v3-settings__replay" aria-labelledby={replayHeadingId}>
+          <div className="v3-settings__section-heading">
+            <span className="v3-settings__section-icon" aria-hidden="true">
+              <ArrowCounterClockwise {...sectionIcon} />
+            </span>
+            <div className="v3-settings__section-copy">
+              <h3 tabIndex={-1} id={replayHeadingId}>{dialogCopy.replayTitle}</h3>
+              <p>{dialogCopy.replayDescription}</p>
+            </div>
+          </div>
+          <button
+            className="v2-button-secondary v3-settings__replay-action"
+            type="button"
+            onClick={onReplayOnboarding}
+          >
+            {dialogCopy.replayAction}
           </button>
-        </div>
-      </section>
+        </section>
+
+        <section className="v3-settings__backup" aria-labelledby={backupHeadingId}>
+          <div className="v3-settings__backup-heading">
+            <p className="v2-dialog-kicker">{dialogCopy.kicker}</p>
+            <h3 tabIndex={-1} id={backupHeadingId}>{dialogCopy.title}</h3>
+            <p>{dialogCopy.description}</p>
+          </div>
+
+          <div className="v2-privacy-note">
+            <ShieldCheck {...sectionIcon} />
+            <p>{dialogCopy.privacyNote}</p>
+          </div>
+
+          <div className="v2-backup-actions">
+            <button className="v2-backup-action" type="button" onClick={() => {
+              request.current++;
+              onExport();
+              setFeedback('exported');
+            }}>
+              <span className="v2-backup-action-icon" aria-hidden="true">
+                <DownloadSimple {...sectionIcon} />
+              </span>
+              <span className="v2-backup-action-copy">
+                <strong>{dialogCopy.exportTitle}</strong>
+                <span>{backupName}</span>
+                <span>{dialogCopy.scope}</span>
+                {feedback === 'exported' && <span role="status">{copy.messages.backupExported}</span>}
+              </span>
+            </button>
+
+            <label className="v2-backup-action" htmlFor={`${headingId}-import`}>
+              <span className="v2-backup-action-icon" aria-hidden="true">
+                <UploadSimple {...sectionIcon} />
+              </span>
+              <span className="v2-backup-action-copy">
+                <strong>{feedback === 'invalid' ? dialogCopy.retry : dialogCopy.importTitle}</strong>
+                {feedback === 'invalid' && (
+                  <span className="v3-backup-feedback" role="alert" id={`${headingId}-error`}>{copy.messages.invalidBackup}</span>
+                )}
+                <span>{dialogCopy.importDescription}</span>
+              </span>
+              <input
+                className="v2-file-input"
+                id={`${headingId}-import`}
+                type="file"
+                accept=".json,application/json"
+                aria-invalid={feedback === 'invalid'}
+                aria-describedby={feedback === 'invalid' ? `${headingId}-error` : undefined}
+                onChange={importFile}
+              />
+            </label>
+          </div>
+
+          <div className="v2-reset-zone">
+            <div className="v2-reset-copy">
+              <strong>{dialogCopy.resetZone}</strong>
+              <span>{dialogCopy.resetDescription}</span>
+            </div>
+            <button className="v2-button-danger" type="button" onClick={onReset}>
+              <Trash {...actionIcon} />
+              {dialogCopy.resetAction}
+            </button>
+          </div>
+        </section>
+      </div>
     </DialogFrame>
   );
 }

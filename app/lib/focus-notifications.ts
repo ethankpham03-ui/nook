@@ -2,7 +2,7 @@
 
 import { NOOK_ICON } from './brand';
 
-export type FocusNotificationResult = 'shown' | 'denied' | 'unavailable' | 'failed';
+export type FocusNotificationResult = 'shown' | 'denied' | 'muted' | 'unavailable' | 'failed';
 
 type FocusNotificationContent = {
   body: string;
@@ -33,7 +33,7 @@ export async function showFocusNotification(
     if (permission === 'default' && requestPermission) {
       permission = await Notification.requestPermission();
     }
-    if (permission !== 'granted') return permission === 'denied' ? 'denied' : 'unavailable';
+    if (permission !== 'granted') return permission === 'denied' ? 'denied' : 'muted';
 
     const registration = await getReadyRegistration();
     if (!registration) return 'unavailable';

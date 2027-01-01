@@ -148,6 +148,8 @@ export type FocusSession = {
   actualMinutes: number;
   intention: string;
   distractions: number;
+  /** Only unreviewed thoughts. Older v2 records retain their count alone. */
+  pendingCaptures?: string[];
   sessionNote: string;
   startedAt: string;
   endedAt: string;
@@ -812,6 +814,10 @@ function parseFocusSession(value: unknown, path: string): FocusSession {
   const startedAt = readTimestamp(session.startedAt, `${path}.startedAt`);
   const endedAt = readTimestamp(session.endedAt, `${path}.endedAt`);
   if (new Date(endedAt).getTime() < new Date(startedAt).getTime()) fail(`${path}.endedAt precedes startedAt`);
+  const distractions = readInteger(session.distractions, `${path}.distractions`, 0, 1_000_000);
+  const pendingCaptures = session.pendingCaptures === undefined ? [] :
+    readArray(session.pendingCaptures, `${path}.pendingCaptures`, Math.min(distractions, NOOK_INPUT_LIMITS.distractions))
+      .map((entry, index) => readString(entry, `${path}.pendingCaptures[${index}]`, NOOK_INPUT_LIMITS.distraction, false));
   return {
     id: readString(session.id, `${path}.id`, 128, false),
     taskId: readNullableString(session.taskId, `${path}.taskId`, 128),
@@ -820,7 +826,8 @@ function parseFocusSession(value: unknown, path: string): FocusSession {
     plannedMinutes: readInteger(session.plannedMinutes, `${path}.plannedMinutes`, 1, 1_440),
     actualMinutes: readFiniteNumber(session.actualMinutes, `${path}.actualMinutes`, 0, MAX_TIMER_SECONDS / 60),
     intention: readString(session.intention, `${path}.intention`, 1_000),
-    distractions: readInteger(session.distractions, `${path}.distractions`, 0, 1_000_000),
+    distractions,
+    ...(pendingCaptures.length ? { pendingCaptures } : {}),
     sessionNote: readString(session.sessionNote, `${path}.sessionNote`, 50_000),
     startedAt,
     endedAt,
@@ -1094,6 +1101,92 @@ export function serializeBackup(snapshot: NookSnapshot, options: SerializeOption
   return serialized;
 }
 
+export function meaningfulMarkdown(value: string) {
+  if (/^#{1,6}\s+today\s*$/i.test(value.trim())) return '';
+  return value
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/[#*_`>\[\]()-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function planOverflow(tasks: readonly Task[], capacity: number) {
+  const planned = tasks.reduce((total, task) => total + task.minutes, 0);
+  const excess = capacity > 0 ? Math.max(0, planned - capacity) : 0;
+  const moves: Task[] = [];
+  let minutes = 0;
+  if (excess) {
+    const candidates = tasks.filter((task) => !task.done && task.lane !== 'anchor')
+      .sort((a, b) => a.lane === b.lane ? b.minutes - a.minutes : a.lane === 'optional' ? -1 : 1);
+    for (const task of candidates) {
+      if (minutes >= excess) break;
+      moves.push(task);
+      minutes += task.minutes;
+    }
+  }
+  return { planned, excess, moves, minutes, remaining: planned - minutes };
+}
+
+export function appendNoteTemplate(content: string, template: string) {
+  const separator = content && !content.endsWith('\n\n') ? (content.endsWith('\n') ? '\n' : '\n\n') : '';
+  const start = content.length + separator.length;
+  const next = content + separator + template;
+  return next.length <= NOOK_INPUT_LIMITS.noteContent ? { next, start } : null;
+}
+
+export function completeFocusSession(
+  current: NookSnapshot,
+  id: string,
+  timing: ReturnType<typeof deriveFocusCompletionTiming>,
+): NookSnapshot {
+  const timer = current.focusTimer;
+  const session: FocusSession = {
+    id,
+    taskId: timer.taskId,
+    status: 'completed',
+    plannedMinutes: timer.presetMinutes,
+    intention: timer.intention.trim(),
+    distractions: timer.distractions.length,
+    ...(timer.distractions.length ? { pendingCaptures: timer.distractions } : {}),
+    sessionNote: timer.sessionNote.trim(),
+    ...timing,
+  };
+  return {
+    ...current,
+    focusSessions: [...current.focusSessions, session],
+    focusTimer: createFocusTimer(timer.presetMinutes),
+  };
+}
+
+// Resolve a thought and append to its original day's note in one storage update.
+// A stale tab must never remove an adjacent thought or overwrite a newer draft.
+export function reviewFocusCapture(
+  current: NookSnapshot,
+  sessionId: string,
+  index: number,
+  expected: string,
+  action: 'move' | 'discard',
+  updatedAt: string,
+): NookSnapshot {
+  const session = current.focusSessions.find((item) => item.id === sessionId);
+  if (!session?.pendingCaptures || session.pendingCaptures[index] !== expected) return current;
+  let notes = current.notes;
+  if (action === 'move') {
+    const dayKey = session.dayKey;
+    const note = notes.find((entry) => entry.dayKey === dayKey);
+    const content = note?.content ? `${note.content}\n\n${expected}` : expected;
+    if (content.length > NOOK_INPUT_LIMITS.noteContent || (!note && notes.length >= MAX_NOTES)) return current;
+    notes = note
+      ? notes.map((entry) => entry === note ? { ...entry, content, updatedAt } : entry)
+      : [...notes, { id: `note-${dayKey}`, dayKey, content, createdAt: updatedAt, updatedAt }];
+  }
+  const pendingCaptures = session.pendingCaptures.filter((_, i) => i !== index);
+  const updated = { ...session };
+  if (pendingCaptures.length) updated.pendingCaptures = pendingCaptures;
+  else delete updated.pendingCaptures;
+  return { ...current, notes, focusSessions: current.focusSessions.map((item) => item === session ? updated : item) };
+}
+
 export function deriveFocusCompletionTiming(timer: FocusTimer): {
   actualMinutes: number;
   dayKey: string;
@@ -1154,7 +1247,7 @@ export function derivePlannedMetrics(snapshot: NookSnapshot, dayKey: string): Pl
   const dailyRecord = snapshot.dailyRecords.find((record) => record.dayKey === dayKey);
   const plannedMinutes = tasks.reduce((sum, task) => sum + task.minutes, 0);
   const completedMinutes = tasks.reduce((sum, task) => sum + (task.done ? task.minutes : 0), 0);
-  const capacityMinutes = dailyRecord?.capacityMinutes ?? null;
+  const capacityMinutes = dailyRecord?.capacityMinutes || null;
   return {
     totalTasks: tasks.length,
     completedTasks: tasks.filter((task) => task.done).length,

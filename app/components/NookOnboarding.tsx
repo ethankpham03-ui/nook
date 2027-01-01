@@ -20,6 +20,7 @@ export type NookOnboardingResult = {
 };
 
 export type NookOnboardingProps = {
+  replay: boolean;
   language: Language;
   onLanguageChange: (language: Language) => void;
   onComplete: (result: NookOnboardingResult) => void;
@@ -50,7 +51,13 @@ function StepVisual({ copy, step, greeted }: { copy: NookCopy['onboarding']; ste
                       : <CheckCircle {...sectionIcon} />}
               </span>
               <strong>{item.label}</strong>
-              <span>{item.detail}</span>
+              {index === 0 ? (
+                <span>{copy.concepts.map((concept) => (
+                  <span className="nook-concept" key={concept.term}>
+                    <b>{concept.term}</b> · {concept.definition}
+                  </span>
+                ))}</span>
+              ) : <span>{item.detail}</span>}
             </li>
           ))}
         </ol>
@@ -86,6 +93,7 @@ function StepVisual({ copy, step, greeted }: { copy: NookCopy['onboarding']; ste
 }
 
 export function NookOnboarding({
+  replay,
   language,
   onLanguageChange,
   onComplete,
@@ -95,6 +103,7 @@ export function NookOnboarding({
   const dialogRef = useRef<HTMLDivElement>(null);
   const selectedLanguageRef = useRef<HTMLButtonElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const onCompleteRef = useRef(onComplete);
   const titleId = useId();
   const descriptionId = useId();
@@ -147,8 +156,9 @@ export function NookOnboarding({
   }, []);
 
   useEffect(() => {
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
     if (step === 0) selectedLanguageRef.current?.focus();
-    else titleRef.current?.focus();
+    else titleRef.current?.focus({ preventScroll: true });
   }, [step]);
 
   const content = step === 0
@@ -227,7 +237,7 @@ export function NookOnboarding({
           <span aria-hidden="true">{stepStatus}</span>
         </div>
 
-        <div className="v3-onboarding__body">
+        <div className="v3-onboarding__body" ref={bodyRef}>
           <StepVisual copy={copy} step={step} greeted={greeted} />
           <div className="v3-onboarding__copy">
             <h1 ref={titleRef} id={titleId} tabIndex={-1}>{content.title}</h1>
@@ -259,15 +269,15 @@ export function NookOnboarding({
                 </div>
               </div>
             )}
-            {step === 1 && (
-              <dl className="v3-onboarding__concepts">
-                {copy.concepts.map((concept) => (
-                  <div key={concept.term}>
-                    <dt>{concept.term}</dt>
-                    <dd>{concept.definition}</dd>
-                  </div>
-                ))}
-              </dl>
+            {replay && step === TOTAL_STEPS - 1 && (
+              <button
+                className="nook-text-action"
+                type="button"
+                onClick={() => onComplete({ openMorningPlan: true })}
+              >
+                {copy.finish}
+                <ArrowRight {...actionIcon} />
+              </button>
             )}
             <p className="v3-onboarding__note" id={noteId}>
               <ShieldCheck {...actionIcon} />
@@ -304,9 +314,9 @@ export function NookOnboarding({
             <button
               className="v3-onboarding__button v3-onboarding__button--focus"
               type="button"
-              onClick={() => onComplete({ openMorningPlan: true })}
+              onClick={() => onComplete({ openMorningPlan: !replay })}
             >
-              {copy.finish}
+              {replay ? copy.returnToNook : copy.finish}
               <ArrowRight {...actionIcon} />
             </button>
           )}
