@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowCounterClockwise } from '@phosphor-icons/react/ArrowCounterClockwise';
+import { FocusReset } from './FocusReset';
 import { ArrowsIn } from '@phosphor-icons/react/ArrowsIn';
 import { CheckCircle } from '@phosphor-icons/react/CheckCircle';
 import { NotePencil } from '@phosphor-icons/react/NotePencil';
@@ -34,6 +34,8 @@ type FocusRoomProps = {
   timer: FocusTimer;
   completedSession: FocusSession | null;
   captureReview: ReactNode;
+  quickCaptureDraft: string;
+  onChangeDraft: (text: string) => void;
   notificationHint?: string;
   saveError?: string;
   onAddDistraction: (distraction: string) => void;
@@ -53,6 +55,8 @@ export function FocusRoom({
   timer,
   completedSession,
   captureReview,
+  quickCaptureDraft,
+  onChangeDraft,
   notificationHint,
   saveError,
   onAddDistraction,
@@ -80,8 +84,7 @@ export function FocusRoom({
   const closingRef = useRef(false);
   const restoreFocusFrameRef = useRef<number | null>(null);
   const [captureAdded, setCaptureAdded] = useState(false);
-  const [quickCaptureOpen, setQuickCaptureOpen] = useState(false);
-  const [quickCaptureDraft, setQuickCaptureDraft] = useState('');
+  const [quickCaptureOpen, setQuickCaptureOpen] = useState(Boolean(quickCaptureDraft));
 
   useEffect(() => {
     if (quickCaptureOpen) quickCaptureRef.current?.focus();
@@ -305,7 +308,7 @@ export function FocusRoom({
     if (!distraction || captureFull) return;
     onAddDistraction(distraction);
     setCaptureAdded(true);
-    setQuickCaptureDraft('');
+    onChangeDraft('');
     setQuickCaptureOpen(false);
   }
 
@@ -393,14 +396,11 @@ export function FocusRoom({
                   <CheckCircle {...actionIcon} />
                   {roomCopy.completeEarly}
                 </button>
-                <button className="v2-button v3-focus-room__reset" type="button" onClick={() => {
+                <FocusReset room timer={timer} hasDraft={Boolean(quickCaptureDraft.trim())} onReset={() => {
                   if (closingRef.current) return;
                   onResetTimer();
                   closePresentationRef.current?.();
-                }}>
-                  <ArrowCounterClockwise {...actionIcon} />
-                  {roomCopy.reset}
-                </button>
+                }} />
               </>
             )}
           </div>
@@ -414,7 +414,7 @@ export function FocusRoom({
                   ref={quickCaptureRef}
                   id={`${quickCaptureId}-input`}
                   value={quickCaptureDraft}
-                  onChange={(event) => setQuickCaptureDraft(event.target.value)}
+                  onChange={(event) => onChangeDraft(event.target.value)}
                   maxLength={NOOK_INPUT_LIMITS.distraction}
                   placeholder={copy.focus.distractions.placeholder}
                   autoComplete="off"

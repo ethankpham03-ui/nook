@@ -20,12 +20,15 @@ import {
   meaningfulMarkdown,
   migrateV1Snapshot,
   normalizeTaskMinutesInput,
+  noteArchiveDays,
+  parseCapacityMinutes,
   parseBackup,
   parseV2Snapshot,
   planOverflow,
   remainingFocusSeconds,
   repeatTaskFromHistory,
   reviewFocusCapture,
+  restoreFocusCapture,
   serializeBackup,
   toDayKey,
   toggleTaskCompletion,
@@ -468,6 +471,12 @@ test('natural and early completion preserve private captures across backup until
     assert.equal(reloaded.focusSessions[0].actualMinutes, timing.actualMinutes);
     assert.deepEqual(reloaded.focusSessions[0].pendingCaptures, timer.distractions);
     assert.deepEqual(reloaded.notes, [note]);
+    const discarded = reviewFocusCapture(reloaded, 'session', 0, 'Đọc lại bản thảo', 'discard', NOW_ISO);
+    const restored = restoreFocusCapture(discarded, reloaded.focusSessions[0], 0);
+    assert.deepEqual(restored, reloaded);
+    assert.equal(restoreFocusCapture(restored, reloaded.focusSessions[0], 0), restored);
+    const changed = reviewFocusCapture(discarded, 'session', 0, 'Pha trà', 'move', NOW_ISO);
+    assert.equal(restoreFocusCapture(changed, reloaded.focusSessions[0], 0), changed);
     const moved = reviewFocusCapture(reloaded, 'session', 0, 'Đọc lại bản thảo', 'move', NOW_ISO);
     assert.equal(moved.notes[0].content, '# Draft\n\nĐọc lại bản thảo');
     assert.deepEqual(moved.focusSessions[0].pendingCaptures, ['Pha trà']);
@@ -478,6 +487,30 @@ test('natural and early completion preserve private captures across backup until
     assert.deepEqual(done.notes, moved.notes);
     assert.deepEqual(parseBackup(serializeBackup(done), { now: NOW }), done);
   }
+});
+
+test('daily capacity accepts individual minutes and reserves zero for an unset budget', () => {
+  for (const minutes of [0, 1, 15, 73, 1439, 1440]) {
+    assert.equal(parseCapacityMinutes(String(minutes)), minutes);
+  }
+  for (const raw of ['', ' ', '1e2', '-1', '1.5', '1441', 'minutes']) {
+    assert.equal(parseCapacityMinutes(raw), null);
+  }
+});
+
+test('the note archive groups normal notes and closing reflections without synthesizing saved notes', () => {
+  const initial = DEFAULT_SNAPSHOT(NOW);
+  const yesterday = addDays(TODAY, -1);
+  const days = noteArchiveDays([{ ...initial.notes[0], content: 'Plan' }], [
+    { ...initial.dailyRecords[0], closingNote: 'Finished' },
+    { ...initial.dailyRecords[0], dayKey: yesterday, closingNote: '  Blue book  ' },
+    { ...initial.dailyRecords[0], dayKey: addDays(TODAY, -2), closingNote: '  ' },
+  ]);
+  assert.deepEqual(days, [
+    { dayKey: TODAY, content: 'Plan', reflection: 'Finished' },
+    { dayKey: yesterday, content: '', reflection: 'Blue book' },
+  ]);
+  assert.equal(initial.notes.length, 1);
 });
 
 test('captures use the session date, reject invalid backups and stay pending when a note is full', () => {

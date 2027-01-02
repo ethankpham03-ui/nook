@@ -71,8 +71,46 @@ test('a draft consumed by a replacement cannot reappear when the old tab next wr
   replacing.store.sync();
   editing.store.editNote({ ...initial.notes[0], content: 'before reset' });
   let rollback;
-  replacing.store.replace(initial, (previous) => { rollback = previous; });
+  replacing.store.replace(initial, 'reset', (previous) => { rollback = previous; });
   flush();
   assert.equal(rollback.notes[0].content, 'before reset');
   assert.equal(open().current().notes[0].content, '');
+});
+
+test('reset removes legacy and rollback copies, preserving unrelated keys and a memory-only undo', (t) => {
+  const { open, flush, initial, storage } = setup(t);
+  const tab = open();
+  tab.store.editNote({ ...initial.notes[0], content: 'private text' });
+  flush();
+  storage.setItem('nook.local.v1', 'private text');
+  storage.setItem('nook.rollback.v2', 'private text');
+  storage.setItem('nook.pending-note.v2.0000000000000001.old', '{broken');
+  storage.setItem('unrelated', 'keep me');
+  let undo;
+  tab.store.replace(initial, 'reset', (previous) => { undo = previous; });
+  assert.equal(undo, undefined);
+  flush();
+  assert.deepEqual(Object.keys(storage).sort(), [STORAGE_KEY, 'unrelated']);
+  assert.equal(storage.getItem('unrelated'), 'keep me');
+  assert.equal(JSON.stringify(storage).includes('private text'), false);
+  assert.equal(open().current().notes[0].content, '');
+  assert.equal(undo.notes[0].content, 'private text');
+  tab.store.update(() => undo);
+  flush();
+  assert.equal(open().current().notes[0].content, 'private text');
+});
+
+test('import keeps its recovery copy until reset, and newer notes survive reset', (t) => {
+  const { open, flush, initial, storage } = setup(t);
+  const a = open();
+  const b = open();
+  a.store.editNote({ ...initial.notes[0], content: 'prior note' });
+  a.store.replace(initial, 'import', () => {});
+  flush();
+  assert.match(storage.getItem('nook.rollback.v2'), /prior note/);
+  a.store.replace(initial, 'reset', () => assert.fail('a newer edit invalidates reset undo'));
+  b.store.editNote({ ...initial.notes[0], content: 'newer note' });
+  flush();
+  assert.equal(storage.getItem('nook.rollback.v2'), null);
+  assert.equal(open().current().notes[0].content, 'newer note');
 });

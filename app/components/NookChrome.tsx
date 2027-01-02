@@ -33,7 +33,7 @@ import { createPortal } from 'react-dom';
 import { NOOK_ICON } from '../lib/brand';
 import { useNookI18n } from '../lib/i18n';
 import { actionIcon, sectionIcon } from '../lib/ui-icons';
-import { parseBackup, type DailyRecord, type Language, type NookSnapshot, type Tab } from '../lib/nook-state';
+import { parseBackup, parseCapacityMinutes, type DailyRecord, type Language, type NookSnapshot, type Tab } from '../lib/nook-state';
 
 export type RitualEnergy = NonNullable<DailyRecord['energy']>;
 
@@ -96,6 +96,53 @@ function initialCapacity(record: DailyRecord): number {
     && record.capacityMinutes >= 0
     ? record.capacityMinutes
     : 240;
+}
+
+export function CapacityField({ value, onChange, inPlan = false }: {
+  value: number;
+  onChange?: (minutes: number) => void;
+  inPlan?: boolean;
+}) {
+  const { copy, locale } = useNookI18n();
+  const id = useId();
+  const [draft, setDraft] = useState<string | null>(null);
+  const raw = draft ?? String(value);
+  const minutes = parseCapacityMinutes(raw);
+  const label = copy.today.capacity;
+  const plan = copy.dialogs.morning;
+  const hours = Math.floor((minutes ?? 0) / 60);
+  const rest = (minutes ?? 0) % 60;
+  const unit = (amount: number, unit: 'hour' | 'minute') =>
+    new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' }).format(amount);
+  const duration = [hours && unit(hours, 'hour'), rest && unit(rest, 'minute')].filter(Boolean).join(' ');
+
+  function edit(input: string) {
+    setDraft(input);
+    const parsed = parseCapacityMinutes(input);
+    if (parsed !== null) onChange?.(parsed);
+  }
+
+  return (
+    <div className={inPlan ? 'v2-field-group nook-capacity-plan' : 'v2-capacity__control'}>
+      <label htmlFor={id} className="v2-field-label">{inPlan ? plan.focusTime : label.available}</label>
+      <div className="nook-minutes">
+        <button type="button" aria-label={label.decrease} disabled={minutes === 0}
+          onClick={() => edit(String(Math.max(0, (minutes ?? value) - 15)))}>−15</button>
+        <input id={id} name="capacityMinutes" type="number" min={0} max={1440} step={1}
+          inputMode="numeric" required value={raw}
+          className={inPlan ? 'v2-number-input' : 'v2-capacity__input'}
+          aria-invalid={minutes === null} aria-describedby={id + '-hint'}
+          onChange={(event) => edit(event.target.value)}
+          onBlur={() => { if (onChange && minutes !== null) setDraft(null); }}
+        />
+        <button type="button" aria-label={label.increase} disabled={minutes === 1440}
+          onClick={() => edit(String(Math.min(1440, (minutes ?? value) + 15)))}>+15</button>
+      </div>
+      <span id={id + '-hint'} className="v2-field-hint" data-error={minutes === null} aria-live="polite">
+        {minutes === null ? label.error : minutes === 0 ? copy.today.unset : duration}
+      </span>
+    </div>
+  );
 }
 
 export type NookHeaderProps = {
@@ -521,16 +568,19 @@ export function MorningPlanDialog({
 }: MorningPlanDialogProps) {
   const headingId = useId();
   const descriptionId = useId();
-  const { copy, locale } = useNookI18n();
+  const { copy } = useNookI18n();
   const dialogCopy = copy.dialogs.morning;
-  const [minutes, setMinutes] = useState(initialCapacity(record));
 
   function submitMorningPlan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
     const energy = formData.get('morning-energy');
-    const capacityMinutes = Number(formData.get('capacityMinutes'));
-    if (!isRitualEnergy(energy) || !Number.isInteger(capacityMinutes)) return;
+    const capacityMinutes = parseCapacityMinutes(String(formData.get('capacityMinutes')));
+    if (capacityMinutes === null) {
+      event.currentTarget.querySelector<HTMLInputElement>('[name="capacityMinutes"]')?.focus();
+      return;
+    }
+    if (!isRitualEnergy(energy)) return;
     onSubmit({ energy, capacityMinutes });
   }
 
@@ -550,37 +600,14 @@ export function MorningPlanDialog({
         </p>
       </div>
 
-      <form className="v2-ritual-form" onSubmit={submitMorningPlan}>
+      <form className="v2-ritual-form" noValidate onSubmit={submitMorningPlan}>
         <EnergyChoices
           name="morning-energy"
           legend={dialogCopy.energyLegend}
           defaultValue={initialEnergy(record)}
         />
 
-        <label className="v2-field-group" htmlFor={`${headingId}-capacity`}>
-          <span className="v2-field-label">{dialogCopy.focusTime}</span>
-          <span className="v2-number-field">
-            <input
-              className="v2-number-input"
-              id={`${headingId}-capacity`}
-              name="capacityMinutes"
-              type="number"
-              min={0}
-              max={1440}
-              step={15}
-              defaultValue={initialCapacity(record)}
-              onChange={(event) => setMinutes(Number(event.currentTarget.value))}
-              inputMode="numeric"
-              required
-            />
-            <span className="v2-number-suffix" aria-hidden="true">{dialogCopy.minutes}</span>
-          </span>
-          <span className="v2-field-hint" aria-live="polite">
-            {minutes > 0
-              ? `${minutes} ${dialogCopy.minutes} ≈ ${new Intl.NumberFormat(locale, { style: 'unit', unit: 'hour', unitDisplay: 'long', maximumFractionDigits: 2 }).format(minutes / 60)}`
-              : copy.today.unset} · {dialogCopy.hint}
-          </span>
-        </label>
+        <CapacityField value={initialCapacity(record)} inPlan />
 
         <div className="v2-dialog-actions">
           <button className="v2-button-secondary" type="button" onClick={onClose}>{dialogCopy.cancel}</button>
@@ -606,8 +633,9 @@ export function CloseDayDialog({
 }: CloseDayDialogProps) {
   const headingId = useId();
   const descriptionId = useId();
-  const { copy } = useNookI18n();
+  const { copy, formatDayKey } = useNookI18n();
   const dialogCopy = copy.dialogs.closeDay;
+  const editing = Boolean(record.closedAt);
 
   function submitClosingReflection(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -629,10 +657,10 @@ export function CloseDayDialog({
       onClose={onClose}
     >
       <div className="v2-dialog-heading">
-        <p className="v2-dialog-kicker">{dialogCopy.kicker}</p>
-        <h2 className="v2-dialog-title" id={headingId}>{dialogCopy.title}</h2>
+        <p className="v2-dialog-kicker">{editing ? formatDayKey(record.dayKey) : dialogCopy.kicker}</p>
+        <h2 className="v2-dialog-title" id={headingId}>{editing ? dialogCopy.edit : dialogCopy.title}</h2>
         <p className="v2-dialog-description" id={descriptionId}>
-          {dialogCopy.description}
+          {editing ? dialogCopy.editDescription : dialogCopy.description}
         </p>
       </div>
 
@@ -658,8 +686,12 @@ export function CloseDayDialog({
         />
 
         <div className="v2-dialog-actions">
-          <button className="v2-button-secondary" type="button" onClick={onClose}>{dialogCopy.cancel}</button>
-          <button className="v2-button-primary" type="submit">{dialogCopy.submit}</button>
+          <button className="v2-button-secondary" type="button" onClick={onClose}>
+            {editing ? copy.common.actions.cancel : dialogCopy.cancel}
+          </button>
+          <button className="v2-button-primary" type="submit">
+            {editing ? dialogCopy.saveChanges : dialogCopy.submit}
+          </button>
         </div>
       </form>
     </DialogFrame>

@@ -1110,6 +1110,24 @@ export function meaningfulMarkdown(value: string) {
     .trim();
 }
 
+export function parseCapacityMinutes(input: string): number | null {
+  if (!/^\d+$/.test(input)) return null;
+  const minutes = Number(input);
+  return Number.isInteger(minutes) && minutes <= 1_440 ? minutes : null;
+}
+
+// Index the two sources by day without copying reflections into editable notes.
+export function noteArchiveDays(notes: readonly NoteEntry[], records: readonly DailyRecord[]) {
+  const days = new Map(notes.map(({ dayKey, content }) => [dayKey, { dayKey, content, reflection: '' }]));
+  for (const record of records) {
+    const reflection = record.closingNote.trim();
+    if (!reflection) continue;
+    const day = days.get(record.dayKey) ?? { dayKey: record.dayKey, content: '', reflection: '' };
+    days.set(record.dayKey, { ...day, reflection });
+  }
+  return [...days.values()].sort((a, b) => b.dayKey.localeCompare(a.dayKey));
+}
+
 export function planOverflow(tasks: readonly Task[], capacity: number) {
   const planned = tasks.reduce((total, task) => total + task.minutes, 0);
   const excess = capacity > 0 ? Math.max(0, planned - capacity) : 0;
@@ -1185,6 +1203,21 @@ export function reviewFocusCapture(
   if (pendingCaptures.length) updated.pendingCaptures = pendingCaptures;
   else delete updated.pendingCaptures;
   return { ...current, notes, focusSessions: current.focusSessions.map((item) => item === session ? updated : item) };
+}
+
+// Only undo the exact removal we observed. Another tab may have reviewed a
+// different thought or replaced the session since the user pressed Discard.
+export function restoreFocusCapture(current: NookSnapshot, before: FocusSession, index: number) {
+  const session = current.focusSessions.find((item) => item.id === before.id);
+  const original = before.pendingCaptures;
+  if (!session || session.startedAt !== before.startedAt || !original?.[index]) return current;
+  const remaining = session.pendingCaptures ?? [];
+  if (original.length !== remaining.length + 1 ||
+    remaining.some((text, i) => text !== original[i < index ? i : i + 1])) return current;
+  return {
+    ...current,
+    focusSessions: current.focusSessions.map((item) => item === session ? { ...item, pendingCaptures: original } : item),
+  };
 }
 
 export function deriveFocusCompletionTiming(timer: FocusTimer): {
